@@ -16,7 +16,7 @@ const WAVE_BARS = [
   { heightClass: 'h-4', delayClass: '[animation-delay:560ms]' },
 ];
 
-export const Preloader: React.FC<PreloaderProps> = ({ ready, minDurationMs = 1350 }) => {
+export const Preloader: React.FC<PreloaderProps> = ({ ready, minDurationMs = 10000 }) => {
   const [minElapsed, setMinElapsed] = useState(false);
   const [fadingOut, setFadingOut] = useState(false);
   const [unmounted, setUnmounted] = useState(false);

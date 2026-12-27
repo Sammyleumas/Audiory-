@@ -196,6 +196,6 @@ input[type="range"].audiory-range:focus-visible::-webkit-slider-thumb {
 
 .audiory-progress-track {
   transform-origin: left center;
-  animation: audiory-progress 1.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: audiory-progress 10s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
