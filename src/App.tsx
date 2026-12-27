@@ -395,6 +395,32 @@ const AudioryWorkspace: React.FC = () => {
         >
       {pageLoading ? (
         <PageSkeleton view={view} />
+      ) : view === 'reader' ? (
+        selectedBook ? (
+          <ReaderPage
+            book={selectedBook}
+            initialChapterIndex={readerJump.chapterIndex}
+            initialBlockIndex={readerJump.blockIndex}
+            onBack={() => navigateToView('book-detail')}
+            onOpenGenerateAudio={(b) => handleGenerateBook(b)}
+            onBookUpdated={handleBookUpdated}
+          />
+        ) : (
+          <div className="fixed inset-0 z-50 bg-[#FBF8F3] dark:bg-[#171513] flex items-center justify-center p-6">
+            <div className="max-w-sm text-center space-y-4">
+              <h2 className="font-serif text-2xl font-semibold text-[#23201C] dark:text-[#EAE2D6]">
+                Select a book to read
+              </h2>
+              <button
+                type="button"
+                onClick={() => navigateToView('library')}
+                className="px-5 py-2.5 rounded-xl bg-[#D96B52] text-white text-sm font-medium cursor-pointer"
+              >
+                Go to My Books
+              </button>
+            </div>
+          </div>
+        )
       ) : (
       <div className="audiory-rise">
       {view === 'home' && (
@@ -458,17 +484,6 @@ const AudioryWorkspace: React.FC = () => {
           onDeleteAudioOnly={() => handleDeleteAudioOnly(selectedBook)}
           onDeleteReadingOnly={() => handleDeleteReadingOnly(selectedBook)}
           onDelete={() => handleDeleteBook(selectedBook)}
-        />
-      )}
-
-      {view === 'reader' && selectedBook && (
-        <ReaderPage
-          book={selectedBook}
-          initialChapterIndex={readerJump.chapterIndex}
-          initialBlockIndex={readerJump.blockIndex}
-          onBack={() => navigateToView('book-detail')}
-          onOpenGenerateAudio={(b) => handleGenerateBook(b)}
-          onBookUpdated={handleBookUpdated}
         />
       )}
 

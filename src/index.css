@@ -153,7 +153,7 @@ input[type="range"].audiory-range:focus-visible::-webkit-slider-thumb {
   }
   100% {
     opacity: 1;
-    transform: translateY(0);
+    transform: none;
   }
 }
 
@@ -187,11 +187,11 @@ input[type="range"].audiory-range:focus-visible::-webkit-slider-thumb {
 }
 
 .audiory-rise {
-  animation: audiory-rise 680ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: audiory-rise 680ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 .audiory-rise-delayed {
-  animation: audiory-rise 680ms cubic-bezier(0.16, 1, 0.3, 1) 140ms both;
+  animation: audiory-rise 680ms cubic-bezier(0.16, 1, 0.3, 1) 140ms backwards;
 }
 
 .audiory-progress-track {

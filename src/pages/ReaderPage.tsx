@@ -150,11 +150,13 @@ const WIDTH_CLASS_MAP: Record<ReadingPreferences['readingWidth'], string> = {
 };
 
 function renderAnnotatedText(
-  text: string,
+  rawText: string,
   annotations: ReadingAnnotationRecord[],
   theme: ReadingTheme,
   onClickAnnotation: (ann: ReadingAnnotationRecord) => void,
 ): React.ReactNode {
+  const text = typeof rawText === 'string' ? rawText : '';
+  if (!text) return '';
   const valid = annotations
     .filter((a) => a.type !== 'bookmark' && a.endOffset > a.startOffset)
     .map((a) => ({
@@ -334,6 +336,7 @@ export const ReaderPage: React.FC<ReaderPageProps> = ({
   );
   const saveProgressTimerRef = useRef<number | null>(null);
   const savePrefsTimerRef = useRef<number | null>(null);
+  const hasLoadedChaptersRef = useRef(false);
   const readingTimeAccumRef = useRef<number>(0);
   const totalReadingTimeRef = useRef<number>(book.totalReadingTimeSec || 0);
   const latestStateRef = useRef({
@@ -365,12 +368,15 @@ export const ReaderPage: React.FC<ReaderPageProps> = ({
   useEffect(() => {
     if (!user) return;
     let cancelled = false;
+    hasLoadedChaptersRef.current = false;
+    totalReadingTimeRef.current = bookRef.current.totalReadingTimeSec || 0;
+    readingTimeAccumRef.current = 0;
     setLoading(true);
     setLoadError('');
 
     Promise.all([
       listBookChapters(user.uid, book.id),
-      getCachedBookBlocks(book.id),
+      getCachedBookBlocks(book.id).catch(() => ({} as Record<string, ReadingBlock[]>)),
       listBookAnnotations(user.uid, book.id).catch(() => [] as ReadingAnnotationRecord[]),
     ])
       .then(([chs, cached, anns]) => {
@@ -378,15 +384,21 @@ export const ReaderPage: React.FC<ReaderPageProps> = ({
         setChapters(chs);
         setCachedBlocksMap(cached);
         setAnnotations(anns);
+        hasLoadedChaptersRef.current = chs.length > 0;
         const startIdx =
           initialChapterIndex !== undefined
             ? Math.max(0, Math.min(Math.max(0, chs.length - 1), initialChapterIndex))
             : Math.max(0, Math.min(Math.max(0, chs.length - 1), bookRef.current.readingChapterIndex || 0));
+        const startBlk =
+          initialBlockIndex !== undefined ? initialBlockIndex : bookRef.current.readingBlockIndex || 0;
+        pendingScrollBlockRef.current = startBlk;
         setChapterIndex(startIdx);
+        setActiveBlockIndex(startBlk);
         setLoading(false);
       })
       .catch((err) => {
         if (cancelled) return;
+        hasLoadedChaptersRef.current = false;
         setLoadError(err instanceof Error ? err.message : 'Unable to load reading content.');
         setLoading(false);
       });
@@ -394,7 +406,7 @@ export const ReaderPage: React.FC<ReaderPageProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [user, book.id, initialChapterIndex]);
+  }, [user, book.id, initialChapterIndex, initialBlockIndex]);
 
   // Keep local & Firestore reading preferences synced
   const updatePrefs = useCallback(
@@ -465,6 +477,7 @@ export const ReaderPage: React.FC<ReaderPageProps> = ({
       finished?: boolean;
     }) => {
       if (!user) return;
+      if (!override && !hasLoadedChaptersRef.current) return;
       if (saveProgressTimerRef.current) {
         window.clearTimeout(saveProgressTimerRef.current);
         saveProgressTimerRef.current = null;
