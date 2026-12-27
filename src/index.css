@@ -109,3 +109,93 @@ input[type="range"].audiory-range:focus-visible::-webkit-slider-thumb {
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(111, 103, 94, 0.45);
 }
+
+/* Audiory animated preloading screen */
+@keyframes audiory-breathe {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.045);
+  }
+}
+
+@keyframes audiory-halo {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.48;
+  }
+  70% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}
+
+@keyframes audiory-wave {
+  0%, 100% {
+    transform: scaleY(0.32);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes audiory-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes audiory-progress {
+  0% {
+    transform: scaleX(0.06);
+  }
+  55% {
+    transform: scaleX(0.72);
+  }
+  100% {
+    transform: scaleX(0.92);
+  }
+}
+
+.audiory-breathe {
+  animation: audiory-breathe 2.6s ease-in-out infinite;
+}
+
+.audiory-halo {
+  animation: audiory-halo 2.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.audiory-halo-delayed {
+  animation: audiory-halo 2.4s cubic-bezier(0.16, 1, 0.3, 1) 1.2s infinite;
+}
+
+.audiory-wave-bar {
+  transform-origin: center bottom;
+  animation: audiory-wave 1.15s ease-in-out infinite;
+}
+
+.audiory-rise {
+  animation: audiory-rise 680ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.audiory-rise-delayed {
+  animation: audiory-rise 680ms cubic-bezier(0.16, 1, 0.3, 1) 140ms both;
+}
+
+.audiory-progress-track {
+  transform-origin: left center;
+  animation: audiory-progress 1.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+

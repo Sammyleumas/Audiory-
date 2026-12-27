@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Loader2 } from 'lucide-react';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { SubscriptionProvider } from './contexts/SubscriptionContext';
 import { PlayerProvider, usePlayer } from './contexts/PlayerContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AppShell } from './components/AppShell';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { Preloader } from './components/Preloader';
 import { LandingPage } from './pages/LandingPage';
 import { HomePage } from './pages/HomePage';
 import { LibraryPage } from './pages/LibraryPage';
@@ -160,48 +160,38 @@ const AudioryWorkspace: React.FC = () => {
     }
   };
 
-  if (!authReady) {
-    return (
-      <div className="min-h-screen bg-[#FAF6F1] dark:bg-[#141210] flex items-center justify-center">
-        <Loader2 className="w-7 h-7 text-[#DC624C] animate-spin" />
-      </div>
-    );
-  }
-
-  if (!user) {
-    return (
-      <>
-        <OfflineIndicator />
-        <LandingPage />
-      </>
-    );
-  }
-
   if (profile?.isDisabled) {
     return (
-      <div className="min-h-screen bg-[#FAF6F1] dark:bg-[#141210] flex items-center justify-center p-6">
-        <div className="max-w-md w-full bg-white dark:bg-[#1E1B18] rounded-3xl p-8 text-center space-y-4 shadow-lg">
-          <h1 className="font-display text-2xl font-semibold text-[#1E1B18] dark:text-[#F5F0EA]">
-            Account Disabled
-          </h1>
-          <p className="text-sm text-[#6F675E] dark:text-[#A89F95] leading-relaxed">
-            Your Audiory account has been temporarily disabled by an administrator. Please contact support if you believe this is a mistake.
-          </p>
-          <button
-            onClick={signOutUser}
-            className="w-full py-3 rounded-2xl bg-[#DC624C] text-white text-sm font-semibold cursor-pointer"
-          >
-            Sign out
-          </button>
+      <>
+        <Preloader ready={authReady} />
+        <div className="min-h-screen bg-[#FAF6F1] dark:bg-[#141210] flex items-center justify-center p-6">
+          <div className="max-w-md w-full bg-white dark:bg-[#1E1B18] rounded-3xl p-8 text-center space-y-4 shadow-lg">
+            <h1 className="font-display text-2xl font-semibold text-[#1E1B18] dark:text-[#F5F0EA]">
+              Account Disabled
+            </h1>
+            <p className="text-sm text-[#6F675E] dark:text-[#A89F95] leading-relaxed">
+              Your Audiory account has been temporarily disabled by an administrator. Please contact support if you believe this is a mistake.
+            </p>
+            <button
+              onClick={signOutUser}
+              className="w-full py-3 rounded-2xl bg-[#DC624C] text-white text-sm font-semibold cursor-pointer"
+            >
+              Sign out
+            </button>
+          </div>
         </div>
-      </div>
+      </>
     );
   }
 
   return (
     <>
+      <Preloader ready={authReady} />
       <OfflineIndicator />
-      <AppShell activeView={view} onNavigate={setView}>
+      {!authReady ? null : !user ? (
+        <LandingPage />
+      ) : (
+        <AppShell activeView={view} onNavigate={setView}>
       {view === 'home' && (
         <HomePage
           books={books}
@@ -304,6 +294,7 @@ const AudioryWorkspace: React.FC = () => {
         <AdminPage onBack={() => setView('profile')} />
       )}
     </AppShell>
+      )}
     </>
   );
 };
