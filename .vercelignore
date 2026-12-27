@@ -1,0 +1,8 @@
+# Never deploy local runtime audio, covers, ambience, or billing records
+data/
+.vercel/
+.env
+.env.*
+!.env.example
+*.log
+coverage/

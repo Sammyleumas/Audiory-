@@ -1,0 +1,111 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Fraunces", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+
+  --color-canvas: #FAF6F1;
+  --color-surface: #F3ECE3;
+  --color-card: #FFFFFF;
+  --color-line: #E7DFD5;
+  --color-ink: #1E1B18;
+  --color-ink-muted: #6F675E;
+  --color-coral: #DC624C;
+  --color-coral-hover: #C8503B;
+  --color-coral-soft: #FBE9E5;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    -webkit-tap-highlight-color: transparent;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    overflow-x: hidden;
+  }
+
+  h1, h2, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  .dark body,
+  .dark {
+    letter-spacing: 0.005em;
+  }
+}
+
+/* Custom sleek audio range slider */
+input[type="range"].audiory-range {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"].audiory-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 9999px;
+}
+
+input[type="range"].audiory-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: #DC624C;
+  border: 2px solid #FAF6F1;
+  box-shadow: 0 1px 4px rgba(30, 27, 24, 0.25);
+  margin-top: -5px;
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.dark input[type="range"].audiory-range::-webkit-slider-thumb {
+  border-color: #1C1916;
+  background: #F07F68;
+}
+
+input[type="range"].audiory-range:hover::-webkit-slider-thumb {
+  transform: scale(1.18);
+}
+
+input[type="range"].audiory-range:focus-visible {
+  outline: none;
+}
+
+input[type="range"].audiory-range:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 4px rgba(220, 98, 76, 0.25);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Safe area padding helper for mobile bottom nav */
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+/* Subtle custom scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(111, 103, 94, 0.25);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(111, 103, 94, 0.45);
+}

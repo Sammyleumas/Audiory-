@@ -1,0 +1,288 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile and listening preferences for Audiory.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "theme": { "type": "string", "enum": ["light", "dark"] },
+        "defaultVoice": { "type": "string", "enum": ["Kore", "Charon", "Fenrir", "Puck", "Zephyr"] },
+        "defaultMode": { "type": "string", "enum": ["natural", "immersive"] },
+        "defaultSpeed": { "type": "number" },
+        "defaultNarrationVolume": { "type": "number" },
+        "defaultAmbienceVolume": { "type": "number" },
+        "defaultAmbienceEnabled": { "type": "boolean" },
+        "copyrightAcknowledged": { "type": "boolean" },
+        "isDisabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "theme",
+        "defaultVoice",
+        "defaultMode",
+        "defaultSpeed",
+        "defaultNarrationVolume",
+        "defaultAmbienceVolume",
+        "defaultAmbienceEnabled",
+        "copyrightAcknowledged",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Authorized platform administrator marker document.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "grantedAt"]
+    },
+    "Book": {
+      "title": "Book",
+      "description": "A user's private uploaded book and generated audiobook metadata.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "author": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "originalFilename": { "type": "string", "maxLength": 260 },
+        "fileType": { "type": "string", "enum": ["pdf", "docx", "epub", "txt"] },
+        "fileSizeBytes": { "type": "number" },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "description": { "type": "string", "maxLength": 1500 },
+        "language": { "type": "string", "enum": ["English"] },
+        "coverUrl": { "type": "string", "maxLength": 500 },
+        "processingStatus": { "type": "string", "enum": ["processing", "ready", "error"] },
+        "audioStatus": { "type": "string", "enum": ["none", "queued", "generating", "ready", "error"] },
+        "errorMessage": { "type": "string", "maxLength": 500 },
+        "audioMode": { "type": "string", "enum": ["natural", "immersive"] },
+        "voiceName": { "type": "string", "enum": ["Kore", "Charon", "Fenrir", "Puck", "Zephyr"] },
+        "ambiencePreset": { "type": "string", "enum": ["none", "warm-library", "soft-rain", "deep-focus", "dusk-breeze", "coastal-waves", "custom"] },
+        "customAmbienceId": { "type": "string", "maxLength": 128 },
+        "customAmbienceName": { "type": "string", "maxLength": 160 },
+        "chapterCount": { "type": "number" },
+        "hasChapters": { "type": "boolean" },
+        "totalWordCount": { "type": "number" },
+        "estimatedDurationSec": { "type": "number" },
+        "actualDurationSec": { "type": "number" },
+        "isLiked": { "type": "boolean" },
+        "isFinished": { "type": "boolean" },
+        "currentChapterIndex": { "type": "number" },
+        "currentPositionSec": { "type": "number" },
+        "progressPercent": { "type": "number" },
+        "lastPlayedAtMs": { "type": "number" },
+        "isSample": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "author",
+        "originalFilename",
+        "fileType",
+        "fileSizeBytes",
+        "category",
+        "description",
+        "language",
+        "coverUrl",
+        "processingStatus",
+        "audioStatus",
+        "errorMessage",
+        "audioMode",
+        "voiceName",
+        "ambiencePreset",
+        "chapterCount",
+        "hasChapters",
+        "totalWordCount",
+        "estimatedDurationSec",
+        "actualDurationSec",
+        "isLiked",
+        "isFinished",
+        "currentChapterIndex",
+        "currentPositionSec",
+        "progressPercent",
+        "lastPlayedAtMs",
+        "isSample",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BookChapter": {
+      "title": "BookChapter",
+      "description": "Ordered chapter or continuous section belonging to a private Book.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "index": { "type": "number" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "contentText": { "type": "string", "maxLength": 180000 },
+        "wordCount": { "type": "number" },
+        "estimatedDurationSec": { "type": "number" },
+        "actualDurationSec": { "type": "number" },
+        "audioStatus": { "type": "string", "enum": ["none", "generating", "ready", "error"] },
+        "audioReady": { "type": "boolean" },
+        "audioSizeBytes": { "type": "number" },
+        "errorMessage": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "bookId",
+        "index",
+        "title",
+        "contentText",
+        "wordCount",
+        "estimatedDurationSec",
+        "actualDurationSec",
+        "audioStatus",
+        "audioReady",
+        "audioSizeBytes",
+        "errorMessage",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Bookmark": {
+      "title": "Bookmark",
+      "description": "Saved listening timestamp note within a Book.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "chapterId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "chapterIndex": { "type": "number" },
+        "chapterTitle": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "positionSec": { "type": "number" },
+        "note": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "bookId",
+        "chapterId",
+        "chapterIndex",
+        "chapterTitle",
+        "positionSec",
+        "note",
+        "createdAt"
+      ]
+    },
+    "AudioGenerationJob": {
+      "title": "AudioGenerationJob",
+      "description": "Tracked background/chunked audiobook generation job.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookTitle": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "audioMode": { "type": "string", "enum": ["natural", "immersive"] },
+        "voiceName": { "type": "string", "enum": ["Kore", "Charon", "Fenrir", "Puck", "Zephyr"] },
+        "ambiencePreset": { "type": "string", "enum": ["none", "warm-library", "soft-rain", "deep-focus", "dusk-breeze", "coastal-waves", "custom"] },
+        "status": { "type": "string", "enum": ["queued", "running", "completed", "failed"] },
+        "totalChapters": { "type": "number" },
+        "completedChapters": { "type": "number" },
+        "totalChunks": { "type": "number" },
+        "completedChunks": { "type": "number" },
+        "currentStep": { "type": "string", "maxLength": 200 },
+        "errorMessage": { "type": "string", "maxLength": 500 },
+        "retryCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "bookId",
+        "bookTitle",
+        "audioMode",
+        "voiceName",
+        "ambiencePreset",
+        "status",
+        "totalChapters",
+        "completedChapters",
+        "totalChunks",
+        "completedChunks",
+        "currentStep",
+        "errorMessage",
+        "retryCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PlatformSettings": {
+      "title": "PlatformSettings",
+      "description": "Global platform configuration managed strictly by administrators.",
+      "type": "object",
+      "properties": {
+        "maxUploadSizeMb": { "type": "number" },
+        "defaultTtsVoice": { "type": "string", "enum": ["Kore", "Charon", "Fenrir", "Puck", "Zephyr"] },
+        "uploadsEnabled": { "type": "boolean" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["maxUploadSizeMb", "defaultTtsVoice", "uploadsEnabled", "updatedBy", "updatedAt"]
+    },
+    "AdminAuditLog": {
+      "title": "AdminAuditLog",
+      "description": "Immutable record of sensitive administrative actions.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "action": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "targetType": { "type": "string", "enum": ["user", "job", "book", "settings"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "detail": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorEmail", "action", "targetType", "targetId", "detail", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile and listening preferences isolated per owner."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Administrator marker records used for role-based checks."
+    },
+    "/books/{bookId}": {
+      "schema": { "$ref": "#/entities/Book" },
+      "description": "Private user books and audiobook metadata."
+    },
+    "/books/{bookId}/chapters/{chapterId}": {
+      "schema": { "$ref": "#/entities/BookChapter" },
+      "description": "Extracted chapters or continuous text sections belonging to a private book."
+    },
+    "/books/{bookId}/bookmarks/{bookmarkId}": {
+      "schema": { "$ref": "#/entities/Bookmark" },
+      "description": "User bookmarks inside a private book."
+    },
+    "/audioJobs/{jobId}": {
+      "schema": { "$ref": "#/entities/AudioGenerationJob" },
+      "description": "Audiobook generation jobs and progress tracking."
+    },
+    "/platformSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/PlatformSettings" },
+      "description": "Admin-managed platform settings."
+    },
+    "/adminAuditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminAuditLog" },
+      "description": "Immutable administrative audit logs."
+    }
+  }
+}

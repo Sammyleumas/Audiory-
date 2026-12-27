@@ -1,0 +1,441 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Global Primitives ----------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'samuel.abiodun@chrischarisconcept.org' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidVoice(v) {
+      return v in ['Kore', 'Charon', 'Fenrir', 'Puck', 'Zephyr'];
+    }
+
+    function isValidMode(m) {
+      return m in ['natural', 'immersive'];
+    }
+
+    function isValidAmbience(a) {
+      return a in ['none', 'warm-library', 'soft-rain', 'deep-focus', 'dusk-breeze', 'coastal-waves'];
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isBookOwner(bookId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/books/$(bookId))
+        && get(/databases/$(database)/documents/books/$(bookId)).data.ownerId == request.auth.uid;
+    }
+
+    // ---------- Entity Validation Blueprints ----------
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'theme', 'defaultVoice', 'defaultMode',
+          'defaultSpeed', 'defaultNarrationVolume', 'defaultAmbienceVolume',
+          'defaultAmbienceEnabled', 'copyrightAcknowledged', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'photoUrl', 'theme', 'defaultVoice', 'defaultMode',
+          'defaultSpeed', 'defaultNarrationVolume', 'defaultAmbienceVolume',
+          'defaultAmbienceEnabled', 'copyrightAcknowledged', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && isValidString(data.email, 3, 160)
+        && isValidString(data.displayName, 1, 100)
+        && (!('photoUrl' in data) || isValidString(data.photoUrl, 0, 500))
+        && (data.theme in ['light', 'dark'])
+        && isValidVoice(data.defaultVoice)
+        && isValidMode(data.defaultMode)
+        && data.defaultSpeed is number && data.defaultSpeed >= 0.5 && data.defaultSpeed <= 2.5
+        && data.defaultNarrationVolume is number && data.defaultNarrationVolume >= 0 && data.defaultNarrationVolume <= 1
+        && data.defaultAmbienceVolume is number && data.defaultAmbienceVolume >= 0 && data.defaultAmbienceVolume <= 1
+        && data.defaultAmbienceEnabled is bool
+        && data.copyrightAcknowledged is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBook(data) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'author', 'originalFilename', 'fileType', 'fileSizeBytes',
+          'category', 'description', 'language', 'coverUrl', 'processingStatus',
+          'audioStatus', 'errorMessage', 'audioMode', 'voiceName', 'ambiencePreset',
+          'chapterCount', 'hasChapters', 'totalWordCount', 'estimatedDurationSec',
+          'actualDurationSec', 'isLiked', 'isFinished', 'currentChapterIndex',
+          'currentPositionSec', 'progressPercent', 'lastPlayedAtMs', 'isSample',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'author', 'originalFilename', 'fileType', 'fileSizeBytes',
+          'category', 'description', 'language', 'coverUrl', 'processingStatus',
+          'audioStatus', 'errorMessage', 'audioMode', 'voiceName', 'ambiencePreset',
+          'chapterCount', 'hasChapters', 'totalWordCount', 'estimatedDurationSec',
+          'actualDurationSec', 'isLiked', 'isFinished', 'currentChapterIndex',
+          'currentPositionSec', 'progressPercent', 'lastPlayedAtMs', 'isSample',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && isValidString(data.title, 1, 200)
+        && isValidString(data.author, 1, 150)
+        && isValidString(data.originalFilename, 0, 260)
+        && (data.fileType in ['pdf', 'docx', 'epub', 'txt'])
+        && data.fileSizeBytes is number && data.fileSizeBytes >= 0 && data.fileSizeBytes <= 52428800
+        && isValidString(data.category, 1, 60)
+        && isValidString(data.description, 0, 1500)
+        && data.language == 'English'
+        && isValidString(data.coverUrl, 0, 500)
+        && (data.processingStatus in ['processing', 'ready', 'error'])
+        && (data.audioStatus in ['none', 'queued', 'generating', 'ready', 'error'])
+        && isValidString(data.errorMessage, 0, 500)
+        && isValidMode(data.audioMode)
+        && isValidVoice(data.voiceName)
+        && isValidAmbience(data.ambiencePreset)
+        && data.chapterCount is number && data.chapterCount >= 0 && data.chapterCount <= 200
+        && data.hasChapters is bool
+        && data.totalWordCount is number && data.totalWordCount >= 0 && data.totalWordCount <= 5000000
+        && data.estimatedDurationSec is number && data.estimatedDurationSec >= 0 && data.estimatedDurationSec <= 864000
+        && data.actualDurationSec is number && data.actualDurationSec >= 0 && data.actualDurationSec <= 864000
+        && data.isLiked is bool
+        && data.isFinished is bool
+        && data.currentChapterIndex is number && data.currentChapterIndex >= 0 && data.currentChapterIndex <= 200
+        && data.currentPositionSec is number && data.currentPositionSec >= 0 && data.currentPositionSec <= 864000
+        && data.progressPercent is number && data.progressPercent >= 0 && data.progressPercent <= 100
+        && data.lastPlayedAtMs is number && data.lastPlayedAtMs >= 0
+        && data.isSample is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChapter(data) {
+      return data.keys().hasAll([
+          'ownerId', 'bookId', 'index', 'title', 'contentText', 'wordCount',
+          'estimatedDurationSec', 'actualDurationSec', 'audioStatus',
+          'audioReady', 'audioSizeBytes', 'errorMessage', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'bookId', 'index', 'title', 'contentText', 'wordCount',
+          'estimatedDurationSec', 'actualDurationSec', 'audioStatus',
+          'audioReady', 'audioSizeBytes', 'errorMessage', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && isValidId(data.bookId)
+        && data.index is number && data.index >= 0 && data.index <= 200
+        && isValidString(data.title, 1, 200)
+        && isValidString(data.contentText, 0, 180000)
+        && data.wordCount is number && data.wordCount >= 0 && data.wordCount <= 200000
+        && data.estimatedDurationSec is number && data.estimatedDurationSec >= 0 && data.estimatedDurationSec <= 86400
+        && data.actualDurationSec is number && data.actualDurationSec >= 0 && data.actualDurationSec <= 86400
+        && (data.audioStatus in ['none', 'generating', 'ready', 'error'])
+        && data.audioReady is bool
+        && data.audioSizeBytes is number && data.audioSizeBytes >= 0 && data.audioSizeBytes <= 200000000
+        && isValidString(data.errorMessage, 0, 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBookmark(data) {
+      return data.keys().hasAll([
+          'ownerId', 'bookId', 'chapterId', 'chapterIndex', 'chapterTitle',
+          'positionSec', 'note', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'bookId', 'chapterId', 'chapterIndex', 'chapterTitle',
+          'positionSec', 'note', 'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && isValidId(data.bookId)
+        && isValidId(data.chapterId)
+        && data.chapterIndex is number && data.chapterIndex >= 0 && data.chapterIndex <= 200
+        && isValidString(data.chapterTitle, 1, 200)
+        && data.positionSec is number && data.positionSec >= 0 && data.positionSec <= 86400
+        && isValidString(data.note, 0, 400)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAudioJob(data) {
+      return data.keys().hasAll([
+          'ownerId', 'bookId', 'bookTitle', 'audioMode', 'voiceName', 'ambiencePreset',
+          'status', 'totalChapters', 'completedChapters', 'totalChunks',
+          'completedChunks', 'currentStep', 'errorMessage', 'retryCount',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'bookId', 'bookTitle', 'audioMode', 'voiceName', 'ambiencePreset',
+          'status', 'totalChapters', 'completedChapters', 'totalChunks',
+          'completedChunks', 'currentStep', 'errorMessage', 'retryCount',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && isValidId(data.bookId)
+        && isValidString(data.bookTitle, 1, 200)
+        && isValidMode(data.audioMode)
+        && isValidVoice(data.voiceName)
+        && isValidAmbience(data.ambiencePreset)
+        && (data.status in ['queued', 'running', 'completed', 'failed'])
+        && data.totalChapters is number && data.totalChapters >= 0 && data.totalChapters <= 200
+        && data.completedChapters is number && data.completedChapters >= 0 && data.completedChapters <= 200
+        && data.totalChunks is number && data.totalChunks >= 0 && data.totalChunks <= 5000
+        && data.completedChunks is number && data.completedChunks >= 0 && data.completedChunks <= 5000
+        && isValidString(data.currentStep, 0, 200)
+        && isValidString(data.errorMessage, 0, 500)
+        && data.retryCount is number && data.retryCount >= 0 && data.retryCount <= 10
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlatformSettings(data) {
+      return data.keys().hasAll([
+          'maxUploadSizeMb', 'defaultTtsVoice', 'uploadsEnabled', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'maxUploadSizeMb', 'defaultTtsVoice', 'uploadsEnabled', 'updatedBy', 'updatedAt'
+        ])
+        && data.maxUploadSizeMb is number && data.maxUploadSizeMb >= 1 && data.maxUploadSizeMb <= 50
+        && isValidVoice(data.defaultTtsVoice)
+        && data.uploadsEnabled is bool
+        && isValidString(data.updatedBy, 1, 128)
+        && data.updatedAt is timestamp;
+    }
+
+    // ---------- Users (Private PII) ----------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'photoUrl', 'theme', 'defaultVoice', 'defaultMode',
+          'defaultSpeed', 'defaultNarrationVolume', 'defaultAmbienceVolume',
+          'defaultAmbienceEnabled', 'copyrightAcknowledged', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // ---------- Admins ----------
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // ---------- Books (Strictly Private Per Owner) ----------
+    match /books/{bookId} {
+      allow get: if isValidId(bookId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+
+      allow create: if isVerified()
+        && isValidId(bookId)
+        && isValidBook(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(bookId)
+        && isValidBook(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            existing().ownerId == request.auth.uid && (
+              // Metadata & processing update
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'title', 'author', 'category', 'description', 'coverUrl',
+                'processingStatus', 'errorMessage', 'chapterCount', 'hasChapters',
+                'totalWordCount', 'estimatedDurationSec', 'updatedAt'
+              ]) ||
+              // Audio generation configuration & status update
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'audioStatus', 'audioMode', 'voiceName', 'ambiencePreset',
+                'actualDurationSec', 'errorMessage', 'updatedAt'
+              ]) ||
+              // Playback progress, like & finish actions
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'isLiked', 'isFinished', 'currentChapterIndex',
+                'currentPositionSec', 'progressPercent', 'lastPlayedAtMs', 'updatedAt'
+              ])
+            )
+          )
+        );
+
+      allow delete: if isVerified()
+        && isValidId(bookId)
+        && (existing().ownerId == request.auth.uid || isAdmin());
+
+      // ---------- Chapters Subcollection (Master Gate) ----------
+      match /chapters/{chapterId} {
+        allow get: if isValidId(bookId) && isValidId(chapterId) && (isBookOwner(bookId) || isAdmin());
+        allow list: if isValidId(bookId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+
+        allow create: if isVerified()
+          && isValidId(bookId)
+          && isValidId(chapterId)
+          && isValidChapter(incoming())
+          && incoming().ownerId == request.auth.uid
+          && incoming().bookId == bookId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isBookOwner(bookId);
+
+        allow update: if isVerified()
+          && isValidId(bookId)
+          && isValidId(chapterId)
+          && isValidChapter(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().bookId == existing().bookId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() || (
+              existing().ownerId == request.auth.uid
+              && isBookOwner(bookId)
+              && (
+                // Edit chapter title/text
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'title', 'contentText', 'wordCount', 'estimatedDurationSec', 'updatedAt'
+                ]) ||
+                // Update chapter audio generation state
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'audioStatus', 'audioReady', 'audioSizeBytes', 'actualDurationSec',
+                  'errorMessage', 'updatedAt'
+                ])
+              )
+            )
+          );
+
+        allow delete: if isVerified()
+          && isValidId(bookId)
+          && isValidId(chapterId)
+          && (existing().ownerId == request.auth.uid || isAdmin());
+      }
+
+      // ---------- Bookmarks Subcollection (Master Gate) ----------
+      match /bookmarks/{bookmarkId} {
+        allow get: if isValidId(bookId) && isValidId(bookmarkId) && (isBookOwner(bookId) || isAdmin());
+        allow list: if isValidId(bookId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+
+        allow create: if isVerified()
+          && isValidId(bookId)
+          && isValidId(bookmarkId)
+          && isValidBookmark(incoming())
+          && incoming().ownerId == request.auth.uid
+          && incoming().bookId == bookId
+          && incoming().createdAt == request.time
+          && isBookOwner(bookId);
+
+        allow update: if isVerified()
+          && isValidId(bookId)
+          && isValidId(bookmarkId)
+          && isValidBookmark(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().bookId == existing().bookId
+          && incoming().createdAt == existing().createdAt
+          && existing().ownerId == request.auth.uid
+          && incoming().diff(existing()).affectedKeys().hasOnly(['note']);
+
+        allow delete: if isVerified()
+          && isValidId(bookId)
+          && isValidId(bookmarkId)
+          && (existing().ownerId == request.auth.uid || isAdmin());
+      }
+    }
+
+    // ---------- Audio Generation Jobs ----------
+    match /audioJobs/{jobId} {
+      allow get: if isValidId(jobId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+
+      allow create: if isVerified()
+        && isValidId(jobId)
+        && isValidAudioJob(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isBookOwner(incoming().bookId);
+
+      allow update: if isVerified()
+        && isValidId(jobId)
+        && isValidAudioJob(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().bookId == existing().bookId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            existing().ownerId == request.auth.uid
+            && existing().status != 'completed'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'completedChapters', 'completedChunks',
+              'currentStep', 'errorMessage', 'retryCount', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerified()
+        && isValidId(jobId)
+        && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // ---------- Platform Settings (Admin write, Signed-in read) ----------
+    match /platformSettings/{settingId} {
+      allow get: if isValidId(settingId) && isSignedIn();
+      allow list: if false;
+      allow create, update: if isAdmin()
+        && isValidId(settingId)
+        && isValidPlatformSettings(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+  }
+}

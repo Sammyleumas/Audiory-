@@ -1,0 +1,6 @@
+{
+  "name": "Audiory",
+  "description": "A warm, minimalist personal audiobook creation and listening platform. Upload PDF, DOCX, or EPUB books and transform them into natural or immersive narrated audiobooks.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
