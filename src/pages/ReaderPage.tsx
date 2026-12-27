@@ -343,9 +343,13 @@ export const ReaderPage: React.FC<ReaderPageProps> = ({
     finished: Boolean(book.readingFinished),
   });
   const bookRef = useRef(book);
+  const onBookUpdatedRef = useRef(onBookUpdated);
   useEffect(() => {
     bookRef.current = book;
   }, [book]);
+  useEffect(() => {
+    onBookUpdatedRef.current = onBookUpdated;
+  }, [onBookUpdated]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -377,7 +381,7 @@ export const ReaderPage: React.FC<ReaderPageProps> = ({
         const startIdx =
           initialChapterIndex !== undefined
             ? Math.max(0, Math.min(Math.max(0, chs.length - 1), initialChapterIndex))
-            : Math.max(0, Math.min(Math.max(0, chs.length - 1), book.readingChapterIndex || 0));
+            : Math.max(0, Math.min(Math.max(0, chs.length - 1), bookRef.current.readingChapterIndex || 0));
         setChapterIndex(startIdx);
         setLoading(false);
       })
@@ -390,7 +394,7 @@ export const ReaderPage: React.FC<ReaderPageProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [user, book.id, book.readingChapterIndex, initialChapterIndex]);
+  }, [user, book.id, initialChapterIndex]);
 
   // Keep local & Firestore reading preferences synced
   const updatePrefs = useCallback(
@@ -486,7 +490,7 @@ export const ReaderPage: React.FC<ReaderPageProps> = ({
         lastReadAtMs: nowMs,
         totalReadingTimeSec: totalReadingTimeRef.current,
       };
-      onBookUpdated(updated);
+      onBookUpdatedRef.current(updated);
       updateBookReadingState(bookRef.current.id, {
         readingChapterIndex: chIdx,
         readingBlockIndex: blkIdx,
@@ -496,33 +500,38 @@ export const ReaderPage: React.FC<ReaderPageProps> = ({
         totalReadingTimeSec: totalReadingTimeRef.current,
       }).catch(() => undefined);
     },
-    [user, onBookUpdated],
+    [user],
   );
+
+  const flushReadingStateRef = useRef(flushReadingState);
+  useEffect(() => {
+    flushReadingStateRef.current = flushReadingState;
+  }, [flushReadingState]);
 
   // Schedule debounced save whenever reading position changes
   const scheduleSaveProgress = useCallback(() => {
     if (saveProgressTimerRef.current) window.clearTimeout(saveProgressTimerRef.current);
     saveProgressTimerRef.current = window.setTimeout(() => {
-      flushReadingState();
+      flushReadingStateRef.current();
     }, 1800);
-  }, [flushReadingState]);
+  }, []);
 
-  // Active reading time counter (only counts while tab is visible)
+  // Active reading time counter (only counts while tab is visible); flush once on unmount
   useEffect(() => {
     const interval = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         readingTimeAccumRef.current += 1;
         if (readingTimeAccumRef.current >= 30) {
-          flushReadingState();
+          flushReadingStateRef.current();
         }
       }
     }, 1000);
     return () => {
       window.clearInterval(interval);
-      flushReadingState();
+      flushReadingStateRef.current();
       if (savePrefsTimerRef.current) window.clearTimeout(savePrefsTimerRef.current);
     };
-  }, [flushReadingState]);
+  }, []);
 
   // Scroll to target block on chapter load/jump
   useEffect(() => {
@@ -595,7 +604,7 @@ export const ReaderPage: React.FC<ReaderPageProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [listenBarOpen, book.id, currentChapter]);
+  }, [listenBarOpen, book.id, currentChapter?.id, currentChapter?.audioReady]);
 
   // Map real segments to blocks in the current chapter
   const segmentToBlockMap = useMemo(() => {

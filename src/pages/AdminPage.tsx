@@ -17,7 +17,9 @@ import {
   Trash2,
   RotateCw,
   Save,
+  Scale,
 } from 'lucide-react';
+import { LegalComplianceTab } from '../components/LegalComplianceTab';
 import { useAuth } from '../contexts/AuthContext';
 import {
   adminListAllBooks,
@@ -61,7 +63,7 @@ interface AdminPageProps {
   onBack: () => void;
 }
 
-type AdminTab = 'overview' | 'subscriptions' | 'users' | 'jobs' | 'moderation' | 'audit';
+type AdminTab = 'overview' | 'subscriptions' | 'users' | 'jobs' | 'moderation' | 'legal' | 'audit';
 type JobFilter = 'all' | 'active' | 'completed' | 'failed';
 
 export const AdminPage: React.FC<AdminPageProps> = ({ onBack }) => {
@@ -388,6 +390,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({ onBack }) => {
               id: 'moderation',
               label: `Moderation (${openReportsCount})`,
               icon: ShieldAlert,
+            },
+            {
+              id: 'legal',
+              label: 'Legal & Compliance',
+              icon: Scale,
             },
             { id: 'audit', label: `Audit Log (${auditLogs.length})`, icon: FileText },
           ] as const
@@ -1031,6 +1038,19 @@ export const AdminPage: React.FC<AdminPageProps> = ({ onBack }) => {
             </div>
           </form>
         </div>
+      )}
+
+      {/* LEGAL & COMPLIANCE TAB */}
+      {tab === 'legal' && user && (
+        <LegalComplianceTab
+          actorUid={user.uid}
+          actorEmail={user.email || ''}
+          onAuditChanged={() => {
+            listAdminAuditLogs()
+              .then((logs) => setAuditLogs(logs))
+              .catch(() => undefined);
+          }}
+        />
       )}
 
       {/* AUDIT LOG TAB */}

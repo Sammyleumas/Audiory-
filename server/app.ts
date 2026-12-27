@@ -1227,6 +1227,139 @@ app.post('/api/ai/explain-passage', requireAuth, async (req: AuthedRequest, res)
   }
 });
 
+// ---------- Admin-Only AI Legal Change Proposal Assessor ----------
+const legalProposalSchema = z.object({
+  proposal: z.string().trim().min(10).max(2000),
+  jurisdiction: z.enum(['NG', 'GB', 'US', 'EU', 'GH', 'ZA', 'GLOBAL']).optional().default('NG'),
+});
+
+const LEGAL_ASSESS_DISCLAIMER =
+  'AI-assisted legal-risk screening only — not legal advice, no lawyer-client relationship, and no guarantee of compliance or immunity from liability. Review with a qualified lawyer before launch.';
+
+app.post('/api/admin/legal/assess-change', requireAuth, async (req: AuthedRequest, res) => {
+  if (!req.user?.emailVerified || req.user.email !== ADMIN_EMAIL) {
+    res.status(403).json({ error: 'Administrator access required.' });
+    return;
+  }
+  const uid = req.user.uid;
+  if (!checkRateLimit(`legal-assess:${uid}`, 8, 60_000)) {
+    res.status(429).json({ error: 'Rate limit reached. Please wait briefly before running another assessment.' });
+    return;
+  }
+  const parsed = legalProposalSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Please describe the proposed feature change (10 to 2,000 characters).' });
+    return;
+  }
+  if (!isGeminiConfigured()) {
+    res.status(503).json({
+      error: 'Legal proposal analysis is unavailable because GEMINI_API_KEY is not configured on the server.',
+    });
+    return;
+  }
+
+  const { proposal, jurisdiction } = parsed.data;
+  try {
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      system_instruction: [
+        'You are the internal AI Legal Risk, Compliance & Product Governance Advisor for Audiory (a digital reading, PDF/DOCX/EPUB upload, AI audiobook, Snippet Studio, and Public Community platform).',
+        'Primary market: Nigeria (Nigerian Copyright Act 2022, NDPA 2023 & NDPC GAID 2025, FCCPA 2018, NITDA Code of Practice 2022, Cybercrimes Amendment Act 2024, Nigeria Tax Act 2025).',
+        'Be practical, candid, and conservative. NEVER claim to be a licensed lawyer, NEVER guarantee compliance or zero liability, and NEVER invent non-existent case names or fake statutory sections.',
+        'If a proposal allows public distribution/sharing of copyrighted uploaded books or generated audiobooks without licensing, classify it as critical risk with decision PAUSE, RESTRICT, LICENSE, or REMOVE.',
+        'Return strictly valid JSON matching the requested schema.',
+      ].join(' '),
+      input: `Target jurisdiction: ${jurisdiction}\n\nProposed Audiory feature or business-model change:\n"""\n${proposal}\n"""`,
+      store: false,
+      generation_config: { thinking_level: 'low' },
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            riskLevel: { type: 'string', enum: ['critical', 'high', 'medium', 'low', 'unknown'] },
+            decision: {
+              type: 'string',
+              enum: ['KEEP', 'KEEP_WITH_SAFEGUARDS', 'MODIFY', 'RESTRICT', 'LICENSE', 'PAUSE', 'REMOVE'],
+            },
+            summary: { type: 'string' },
+            affectedLaws: { type: 'array', items: { type: 'string' } },
+            copyrightAnalysis: { type: 'string' },
+            privacyAnalysis: { type: 'string' },
+            consumerAndPlatformRisks: { type: 'string' },
+            potentialComplainant: { type: 'string' },
+            requiredPermissionsOrLicenses: { type: 'array', items: { type: 'string' } },
+            saferAlternatives: { type: 'array', items: { type: 'string' } },
+            restrictions: { type: 'array', items: { type: 'string' } },
+            implementationChecklist: { type: 'array', items: { type: 'string' } },
+            lawyerReviewRequired: { type: 'boolean' },
+          },
+          required: [
+            'riskLevel',
+            'decision',
+            'summary',
+            'affectedLaws',
+            'copyrightAnalysis',
+            'privacyAnalysis',
+            'consumerAndPlatformRisks',
+            'potentialComplainant',
+            'requiredPermissionsOrLicenses',
+            'saferAlternatives',
+            'restrictions',
+            'implementationChecklist',
+            'lawyerReviewRequired',
+          ],
+        },
+      },
+    });
+
+    const raw = (interaction.output_text || '').trim();
+    if (!raw) {
+      res.status(502).json({ error: 'No assessment was returned. Please try again.' });
+      return;
+    }
+    const result = JSON.parse(raw) as Record<string, unknown>;
+    const validRisks = ['critical', 'high', 'medium', 'low', 'unknown'];
+    const validDecisions = ['KEEP', 'KEEP_WITH_SAFEGUARDS', 'MODIFY', 'RESTRICT', 'LICENSE', 'PAUSE', 'REMOVE'];
+
+    res.json({
+      ok: true,
+      assessment: {
+        proposalText: proposal,
+        targetJurisdiction: jurisdiction,
+        riskLevel: validRisks.includes(String(result.riskLevel)) ? String(result.riskLevel) : 'unknown',
+        decision: validDecisions.includes(String(result.decision)) ? String(result.decision) : 'PAUSE',
+        summary: String(result.summary || '').slice(0, 2000),
+        affectedLaws: Array.isArray(result.affectedLaws)
+          ? result.affectedLaws.slice(0, 20).map((s) => String(s).slice(0, 220))
+          : [],
+        copyrightAnalysis: String(result.copyrightAnalysis || '').slice(0, 2000),
+        privacyAnalysis: String(result.privacyAnalysis || '').slice(0, 2000),
+        consumerAndPlatformRisks: String(result.consumerAndPlatformRisks || '').slice(0, 2000),
+        potentialComplainant: String(result.potentialComplainant || '').slice(0, 600),
+        requiredPermissionsOrLicenses: Array.isArray(result.requiredPermissionsOrLicenses)
+          ? result.requiredPermissionsOrLicenses.slice(0, 20).map((s) => String(s).slice(0, 220))
+          : [],
+        saferAlternatives: Array.isArray(result.saferAlternatives)
+          ? result.saferAlternatives.slice(0, 20).map((s) => String(s).slice(0, 240))
+          : [],
+        restrictions: Array.isArray(result.restrictions)
+          ? result.restrictions.slice(0, 20).map((s) => String(s).slice(0, 240))
+          : [],
+        implementationChecklist: Array.isArray(result.implementationChecklist)
+          ? result.implementationChecklist.slice(0, 25).map((s) => String(s).slice(0, 240))
+          : [],
+        lawyerReviewRequired: Boolean(result.lawyerReviewRequired),
+        disclaimer: LEGAL_ASSESS_DISCLAIMER,
+      },
+    });
+  } catch (err) {
+    const mapped = mapGeminiError(err);
+    res.status(mapped.status).json({ error: mapped.message });
+  }
+});
+
 // ---------- Public Share OG Preview Route (Safe HTML Escaping) ----------
 function escapeHtmlAttr(val: string): string {
   return (val || '')

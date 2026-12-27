@@ -233,7 +233,7 @@
         "action": { "type": "string", "minLength": 2, "maxLength": 80 },
         "targetType": {
           "type": "string",
-          "enum": ["user", "job", "book", "settings", "post", "comment", "profile", "publication", "report", "guidelines"]
+          "enum": ["user", "job", "book", "settings", "post", "comment", "profile", "publication", "report", "guidelines", "legal-issue", "legal-doc", "legal-jurisdiction", "legal-assessment"]
         },
         "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "detail": { "type": "string", "maxLength": 400 },
@@ -481,6 +481,113 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["title", "rulesText", "snippetMaxChars", "updatedBy", "updatedAt"]
+    },
+    "LegalIssueOverride": {
+      "title": "LegalIssueOverride",
+      "description": "Admin-managed legal risk register workflow state and lawyer review tracking for a single issue ID.",
+      "type": "object",
+      "properties": {
+        "issueId": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "complianceStatus": {
+          "type": "string",
+          "enum": [
+            "not_reviewed",
+            "research_in_progress",
+            "risk_identified",
+            "action_required",
+            "awaiting_legal_advice",
+            "safeguards_implemented",
+            "lawyer_reviewed",
+            "closed",
+            "reassessment_required"
+          ]
+        },
+        "decision": {
+          "type": "string",
+          "enum": ["KEEP", "KEEP_WITH_SAFEGUARDS", "MODIFY", "RESTRICT", "LICENSE", "PAUSE", "REMOVE"]
+        },
+        "lawyerReviewRequired": { "type": "boolean" },
+        "lawyerReviewStatus": {
+          "type": "string",
+          "enum": ["pending", "scheduled", "reviewed", "not_required"]
+        },
+        "assignedOwner": { "type": "string", "maxLength": 120 },
+        "reviewDate": { "type": "string", "maxLength": 40 },
+        "checklistDoneIds": { "type": "array", "maxItems": 40 },
+        "resolutionNotes": { "type": "string", "maxLength": 2000 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "issueId", "complianceStatus", "decision", "lawyerReviewRequired",
+        "lawyerReviewStatus", "assignedOwner", "reviewDate", "checklistDoneIds",
+        "resolutionNotes", "updatedBy", "updatedAt"
+      ]
+    },
+    "LegalDocumentOverride": {
+      "title": "LegalDocumentOverride",
+      "description": "Admin-managed drafting, review, and publication status of a required Audiory legal document.",
+      "type": "object",
+      "properties": {
+        "docId": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "status": {
+          "type": "string",
+          "enum": ["missing", "draft", "review", "approved", "published"]
+        },
+        "draftUrl": { "type": "string", "maxLength": 500 },
+        "owner": { "type": "string", "maxLength": 120 },
+        "lastReviewedDate": { "type": "string", "maxLength": 40 },
+        "notes": { "type": "string", "maxLength": 1500 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["docId", "status", "draftUrl", "owner", "lastReviewedDate", "notes", "updatedBy", "updatedAt"]
+    },
+    "LegalJurisdictionConfig": {
+      "title": "LegalJurisdictionConfig",
+      "description": "Jurisdiction activation toggle and expansion readiness notes.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "enum": ["NG", "GB", "US", "EU", "GH", "ZA"] },
+        "active": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 1200 },
+        "reviewDate": { "type": "string", "maxLength": 40 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "active", "notes", "reviewDate", "updatedBy", "updatedAt"]
+    },
+    "LegalAssessment": {
+      "title": "LegalAssessment",
+      "description": "Immutable founder-submitted product change proposal legal risk assessment record.",
+      "type": "object",
+      "properties": {
+        "proposalText": { "type": "string", "minLength": 10, "maxLength": 2000 },
+        "targetJurisdiction": { "type": "string", "enum": ["NG", "GB", "US", "EU", "GH", "ZA", "GLOBAL"] },
+        "riskLevel": { "type": "string", "enum": ["critical", "high", "medium", "low", "unknown"] },
+        "decision": { "type": "string", "enum": ["KEEP", "KEEP_WITH_SAFEGUARDS", "MODIFY", "RESTRICT", "LICENSE", "PAUSE", "REMOVE"] },
+        "summary": { "type": "string", "maxLength": 2000 },
+        "affectedLaws": { "type": "array", "maxItems": 20 },
+        "copyrightAnalysis": { "type": "string", "maxLength": 2000 },
+        "privacyAnalysis": { "type": "string", "maxLength": 2000 },
+        "consumerAndPlatformRisks": { "type": "string", "maxLength": 2000 },
+        "potentialComplainant": { "type": "string", "maxLength": 600 },
+        "requiredPermissionsOrLicenses": { "type": "array", "maxItems": 20 },
+        "saferAlternatives": { "type": "array", "maxItems": 20 },
+        "restrictions": { "type": "array", "maxItems": 20 },
+        "implementationChecklist": { "type": "array", "maxItems": 25 },
+        "lawyerReviewRequired": { "type": "boolean" },
+        "disclaimer": { "type": "string", "maxLength": 600 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "proposalText", "targetJurisdiction", "riskLevel", "decision", "summary",
+        "affectedLaws", "copyrightAnalysis", "privacyAnalysis", "consumerAndPlatformRisks",
+        "potentialComplainant", "requiredPermissionsOrLicenses", "saferAlternatives",
+        "restrictions", "implementationChecklist", "lawyerReviewRequired", "disclaimer",
+        "createdBy", "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -571,6 +678,22 @@
     "/communityConfig/{configId}": {
       "schema": { "$ref": "#/entities/CommunityConfig" },
       "description": "Admin-managed public community guidelines and publishing limits."
+    },
+    "/legalIssues/{issueId}": {
+      "schema": { "$ref": "#/entities/LegalIssueOverride" },
+      "description": "Admin-only legal risk register workflow overrides and checklists."
+    },
+    "/legalDocuments/{docId}": {
+      "schema": { "$ref": "#/entities/LegalDocumentOverride" },
+      "description": "Admin-only legal document checklist statuses and review notes."
+    },
+    "/legalJurisdictions/{code}": {
+      "schema": { "$ref": "#/entities/LegalJurisdictionConfig" },
+      "description": "Admin-only jurisdiction activation toggles and readiness notes."
+    },
+    "/legalAssessments/{assessmentId}": {
+      "schema": { "$ref": "#/entities/LegalAssessment" },
+      "description": "Admin-only history of AI-assisted product change legal assessments."
     }
   }
 }

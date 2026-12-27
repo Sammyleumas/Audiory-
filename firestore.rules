@@ -341,7 +341,7 @@ service cloud.firestore {
         && isValidId(data.actorUid)
         && isValidString(data.actorEmail, 3, 160)
         && isValidString(data.action, 2, 80)
-        && (data.targetType in ['user', 'job', 'book', 'settings', 'post', 'comment', 'profile', 'publication', 'report', 'guidelines'])
+        && (data.targetType in ['user', 'job', 'book', 'settings', 'post', 'comment', 'profile', 'publication', 'report', 'guidelines', 'legal-issue', 'legal-doc', 'legal-jurisdiction', 'legal-assessment'])
         && isValidString(data.targetId, 1, 128)
         && isValidString(data.detail, 0, 400)
         && data.createdAt is timestamp;
@@ -547,6 +547,102 @@ service cloud.firestore {
         && data.snippetMaxChars is number && data.snippetMaxChars >= 100 && data.snippetMaxChars <= 1000
         && isValidString(data.updatedBy, 1, 128)
         && data.updatedAt is timestamp;
+    }
+
+    // ---------- Legal & Compliance Governance Validation Helpers ----------
+    function isValidLegalDecision(decision) {
+      return decision in ['KEEP', 'KEEP_WITH_SAFEGUARDS', 'MODIFY', 'RESTRICT', 'LICENSE', 'PAUSE', 'REMOVE'];
+    }
+
+    function isValidLegalIssueOverride(data) {
+      return data.keys().hasAll([
+          'issueId', 'complianceStatus', 'decision', 'lawyerReviewRequired',
+          'lawyerReviewStatus', 'assignedOwner', 'reviewDate', 'checklistDoneIds',
+          'resolutionNotes', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'issueId', 'complianceStatus', 'decision', 'lawyerReviewRequired',
+          'lawyerReviewStatus', 'assignedOwner', 'reviewDate', 'checklistDoneIds',
+          'resolutionNotes', 'updatedBy', 'updatedAt'
+        ])
+        && isValidString(data.issueId, 2, 80)
+        && (data.complianceStatus in [
+          'not_reviewed', 'research_in_progress', 'risk_identified', 'action_required',
+          'awaiting_legal_advice', 'safeguards_implemented', 'lawyer_reviewed',
+          'closed', 'reassessment_required'
+        ])
+        && isValidLegalDecision(data.decision)
+        && data.lawyerReviewRequired is bool
+        && (data.lawyerReviewStatus in ['pending', 'scheduled', 'reviewed', 'not_required'])
+        && isValidString(data.assignedOwner, 0, 120)
+        && isValidString(data.reviewDate, 0, 40)
+        && data.checklistDoneIds is list && data.checklistDoneIds.size() <= 40
+        && isValidString(data.resolutionNotes, 0, 2000)
+        && isValidString(data.updatedBy, 1, 160)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLegalDocumentOverride(data) {
+      return data.keys().hasAll([
+          'docId', 'status', 'draftUrl', 'owner', 'lastReviewedDate', 'notes', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'docId', 'status', 'draftUrl', 'owner', 'lastReviewedDate', 'notes', 'updatedBy', 'updatedAt'
+        ])
+        && isValidString(data.docId, 2, 80)
+        && (data.status in ['missing', 'draft', 'review', 'approved', 'published'])
+        && isValidString(data.draftUrl, 0, 500)
+        && isValidString(data.owner, 0, 120)
+        && isValidString(data.lastReviewedDate, 0, 40)
+        && isValidString(data.notes, 0, 1500)
+        && isValidString(data.updatedBy, 1, 160)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLegalJurisdiction(data) {
+      return data.keys().hasAll(['code', 'active', 'notes', 'reviewDate', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['code', 'active', 'notes', 'reviewDate', 'updatedBy', 'updatedAt'])
+        && (data.code in ['NG', 'GB', 'US', 'EU', 'GH', 'ZA'])
+        && data.active is bool
+        && isValidString(data.notes, 0, 1200)
+        && isValidString(data.reviewDate, 0, 40)
+        && isValidString(data.updatedBy, 1, 160)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLegalAssessment(data) {
+      return data.keys().hasAll([
+          'proposalText', 'targetJurisdiction', 'riskLevel', 'decision', 'summary',
+          'affectedLaws', 'copyrightAnalysis', 'privacyAnalysis', 'consumerAndPlatformRisks',
+          'potentialComplainant', 'requiredPermissionsOrLicenses', 'saferAlternatives',
+          'restrictions', 'implementationChecklist', 'lawyerReviewRequired', 'disclaimer',
+          'createdBy', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'proposalText', 'targetJurisdiction', 'riskLevel', 'decision', 'summary',
+          'affectedLaws', 'copyrightAnalysis', 'privacyAnalysis', 'consumerAndPlatformRisks',
+          'potentialComplainant', 'requiredPermissionsOrLicenses', 'saferAlternatives',
+          'restrictions', 'implementationChecklist', 'lawyerReviewRequired', 'disclaimer',
+          'createdBy', 'createdAt'
+        ])
+        && isValidString(data.proposalText, 10, 2000)
+        && (data.targetJurisdiction in ['NG', 'GB', 'US', 'EU', 'GH', 'ZA', 'GLOBAL'])
+        && (data.riskLevel in ['critical', 'high', 'medium', 'low', 'unknown'])
+        && isValidLegalDecision(data.decision)
+        && isValidString(data.summary, 0, 2000)
+        && data.affectedLaws is list && data.affectedLaws.size() <= 20
+        && isValidString(data.copyrightAnalysis, 0, 2000)
+        && isValidString(data.privacyAnalysis, 0, 2000)
+        && isValidString(data.consumerAndPlatformRisks, 0, 2000)
+        && isValidString(data.potentialComplainant, 0, 600)
+        && data.requiredPermissionsOrLicenses is list && data.requiredPermissionsOrLicenses.size() <= 20
+        && data.saferAlternatives is list && data.saferAlternatives.size() <= 20
+        && data.restrictions is list && data.restrictions.size() <= 20
+        && data.implementationChecklist is list && data.implementationChecklist.size() <= 25
+        && data.lawyerReviewRequired is bool
+        && isValidString(data.disclaimer, 0, 600)
+        && isValidString(data.createdBy, 1, 160)
+        && data.createdAt is timestamp;
     }
 
     // ---------- Users (Private PII) ----------
@@ -1174,6 +1270,46 @@ service cloud.firestore {
         && incoming().updatedBy == request.auth.uid
         && incoming().updatedAt == request.time;
       allow delete: if false;
+    }
+
+    // ---------- Legal & Compliance Governance (Strictly Admin-Only) ----------
+    match /legalIssues/{issueId} {
+      allow get, list: if isAdmin();
+      allow create, update: if isAdmin()
+        && isValidId(issueId)
+        && isValidLegalIssueOverride(incoming())
+        && incoming().issueId == issueId
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /legalDocuments/{docId} {
+      allow get, list: if isAdmin();
+      allow create, update: if isAdmin()
+        && isValidId(docId)
+        && isValidLegalDocumentOverride(incoming())
+        && incoming().docId == docId
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /legalJurisdictions/{code} {
+      allow get, list: if isAdmin();
+      allow create, update: if isAdmin()
+        && (code in ['NG', 'GB', 'US', 'EU', 'GH', 'ZA'])
+        && isValidLegalJurisdiction(incoming())
+        && incoming().code == code
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /legalAssessments/{assessmentId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(assessmentId)
+        && isValidLegalAssessment(incoming())
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
     }
   }
 }

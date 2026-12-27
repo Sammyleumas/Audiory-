@@ -252,6 +252,10 @@ const AudioryWorkspace: React.FC = () => {
     }
   }, [authReady, user, refreshBooks]);
 
+  const handleBookUpdated = useCallback((updated: BookRecord) => {
+    setBooks((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+  }, []);
+
   const handleOpenBook = async (book: BookRecord) => {
     setSelectedBookId(book.id);
     navigateToView('book-detail');
@@ -464,9 +468,7 @@ const AudioryWorkspace: React.FC = () => {
           initialBlockIndex={readerJump.blockIndex}
           onBack={() => navigateToView('book-detail')}
           onOpenGenerateAudio={(b) => handleGenerateBook(b)}
-          onBookUpdated={(updated) => {
-            setBooks((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
-          }}
+          onBookUpdated={handleBookUpdated}
         />
       )}
 

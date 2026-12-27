@@ -120,7 +120,11 @@ export interface AdminAuditLogRecord {
     | 'profile'
     | 'publication'
     | 'report'
-    | 'guidelines';
+    | 'guidelines'
+    | 'legal-issue'
+    | 'legal-doc'
+    | 'legal-jurisdiction'
+    | 'legal-assessment';
   targetId: string;
   detail: string;
   createdAt?: Timestamp;

@@ -459,3 +459,25 @@ export async function explainPassageWithAi(params: {
   }
   return String(data.explanation || '');
 }
+
+export async function assessProposedFeatureLegal(params: {
+  proposal: string;
+  jurisdiction: 'NG' | 'GB' | 'US' | 'EU' | 'GH' | 'ZA' | 'GLOBAL';
+}) {
+  const headers = await getBearerHeaders();
+  const res = await fetch('/api/admin/legal/assess-change', {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new ApiError(
+      data.error || 'Unable to run legal risk assessment right now.',
+      res.status,
+      data.code,
+    );
+  }
+  return data.assessment;
+}
+
