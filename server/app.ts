@@ -34,9 +34,11 @@ import {
   saveOriginalDocument,
   getOriginalDocumentFilePath,
   deleteOriginalDocument,
+  saveCommunityMedia,
+  getCommunityMediaFilePath,
 } from './storage/audioStore.ts';
 import { getDataRoot, isEphemeralRuntime } from './storage/dataRoot.ts';
-import { isGeminiConfigured } from './gemini.ts';
+import { ai, isGeminiConfigured } from './gemini.ts';
 import {
   applyVerifiedWebhookEvent,
   getAdminSubscriptionsSnapshot,
@@ -1084,5 +1086,199 @@ app.delete('/api/books/original/:fileId', requireAuth, async (req: AuthedRequest
   res.json({ ok: true });
 });
 
+// ---------- Community Rate Limiter Helper ----------
+const rateBuckets = new Map<string, number[]>();
+
+export function checkRateLimit(key: string, maxRequests: number, windowMs: number): boolean {
+  const now = Date.now();
+  const cutoff = now - windowMs;
+  const list = (rateBuckets.get(key) || []).filter((ts) => ts > cutoff);
+  if (list.length >= maxRequests) {
+    rateBuckets.set(key, list);
+    return false;
+  }
+  list.push(now);
+  rateBuckets.set(key, list);
+  if (rateBuckets.size > 5000) {
+    for (const [k, v] of rateBuckets.entries()) {
+      if (v.every((ts) => ts <= cutoff)) rateBuckets.delete(k);
+    }
+  }
+  return true;
+}
+
+// ---------- Public Community Media Upload & Serving ----------
+app.post(
+  '/api/community/media',
+  requireAuth,
+  (req, res, next) => {
+    const uid = (req as AuthedRequest).user?.uid || req.ip || 'anon';
+    if (!checkRateLimit(`media:${uid}`, 20, 60_000)) {
+      res.status(429).json({ error: 'Too many uploads right now. Please wait a moment and try again.' });
+      return;
+    }
+    coverUpload.single('image')(req, res, (err) => {
+      if (err) {
+        if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
+          res.status(413).json({ error: 'Image exceeds the 5 MB limit.' });
+          return;
+        }
+        res.status(400).json({ error: err instanceof Error ? err.message : 'Image upload failed.' });
+        return;
+      }
+      next();
+    });
+  },
+  async (req: AuthedRequest, res) => {
+    try {
+      const file = req.file;
+      if (!file) {
+        res.status(400).json({ error: 'Please select a PNG, JPEG, or WebP image.' });
+        return;
+      }
+      const imgType = detectImageType(file.buffer);
+      if (!imgType) {
+        res.status(400).json({ error: 'Unsupported or invalid image file. Please upload a PNG, JPEG, or WebP.' });
+        return;
+      }
+      const mediaId = `cm_${crypto.randomBytes(8).toString('hex')}`;
+      const { sizeBytes } = await saveCommunityMedia(mediaId, imgType.ext, file.buffer);
+      const url = `/api/community/media/${encodeURIComponent(mediaId)}?ext=${imgType.ext}`;
+      res.json({ ok: true, mediaId, url, sizeBytes });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to save image.' });
+    }
+  },
+);
+
+app.get('/api/community/media/:mediaId', (req, res) => {
+  const { mediaId } = req.params;
+  const ext = typeof req.query.ext === 'string' ? req.query.ext : '';
+  if (!isValidResourceId(mediaId) || !['png', 'jpg', 'webp'].includes(ext)) {
+    res.status(400).json({ error: 'Invalid media request.' });
+    return;
+  }
+  const filePath = getCommunityMediaFilePath(mediaId, ext);
+  if (!filePath) {
+    res.status(404).json({ error: 'Image not found.' });
+    return;
+  }
+  const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+  res.setHeader('Content-Type', mime);
+  res.setHeader('Cache-Control', 'public, max-age=604800');
+  fs.createReadStream(filePath).pipe(res);
+});
+
+// ---------- Reader Contextual "Explain with AI" Endpoint ----------
+const explainPassageSchema = z.object({
+  passage: z.string().min(4).max(1600),
+  bookTitle: z.string().max(200).optional(),
+  bookAuthor: z.string().max(150).optional(),
+  chapterTitle: z.string().max(200).optional(),
+  mode: z.enum(['explain', 'simplify', 'context', 'themes']).optional().default('explain'),
+});
+
+app.post('/api/ai/explain-passage', requireAuth, async (req: AuthedRequest, res) => {
+  const uid = req.user!.uid;
+  if (!checkRateLimit(`explain:${uid}`, 15, 60_000)) {
+    res.status(429).json({ error: 'Rate limit reached. Please pause briefly before asking again.' });
+    return;
+  }
+  const parsed = explainPassageSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Please select a short passage (4 to 1,600 characters) to explain.' });
+    return;
+  }
+  if (!isGeminiConfigured()) {
+    res.status(503).json({
+      error: 'AI passage explanations are unavailable because GEMINI_API_KEY is not configured.',
+    });
+    return;
+  }
+
+  const { passage, bookTitle, bookAuthor, chapterTitle, mode } = parsed.data;
+  const taskMap: Record<string, string> = {
+    explain: 'Explain what this passage means clearly and thoughtfully.',
+    simplify: 'Rewrite the core idea in plain, everyday English without losing nuance.',
+    context: 'Provide brief literary, historical, or conceptual context helpful for understanding this passage.',
+    themes: 'Identify 2–3 key themes or ideas present in this passage and explain why they matter.',
+  };
+  const sourceLine = [bookTitle, bookAuthor ? `by ${bookAuthor}` : '', chapterTitle ? `(${chapterTitle})` : '']
+    .filter(Boolean)
+    .join(' ');
+
+  try {
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      system_instruction:
+        'You are a calm, insightful reading companion inside Audiory. Write concise, clear explanations (90–160 words, plain paragraphs or short bullets). Never generate quizzes, multiple-choice questions, or scorecards. Do not invent facts outside the text when unsure.',
+      input: `${sourceLine ? `Source: ${sourceLine}\n` : ''}Task: ${taskMap[mode]}\n\nPassage:\n"""\n${passage}\n"""`,
+      store: false,
+    });
+    const explanation = (interaction.output_text || '').trim();
+    if (!explanation) {
+      res.status(502).json({ error: 'No explanation was returned. Please try again.' });
+      return;
+    }
+    res.json({ ok: true, explanation, mode });
+  } catch (err) {
+    const mapped = mapGeminiError(err);
+    res.status(mapped.status).json({ error: mapped.message });
+  }
+});
+
+// ---------- Public Share OG Preview Route (Safe HTML Escaping) ----------
+function escapeHtmlAttr(val: string): string {
+  return (val || '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/'/g, '&#39;');
+}
+
+app.get('/share/post/:postId', (req, res) => {
+  const { postId } = req.params;
+  if (!isValidResourceId(postId)) {
+    res.redirect(302, '/?view=community');
+    return;
+  }
+  const titleParam = typeof req.query.t === 'string' ? req.query.t.slice(0, 120) : 'Shared on Audiory Community';
+  const descParam =
+    typeof req.query.d === 'string'
+      ? req.query.d.slice(0, 240)
+      : 'Read book snippets, reflections, and essays from the Audiory reading community.';
+  const targetUrl = `/?post=${encodeURIComponent(postId)}`;
+  const safeTitle = escapeHtmlAttr(titleParam);
+  const safeDesc = escapeHtmlAttr(descParam);
+  const safeTarget = escapeHtmlAttr(targetUrl);
+
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=300');
+  res.send(`<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>${safeTitle} — Audiory</title>
+  <meta name="description" content="${safeDesc}" />
+  <meta property="og:title" content="${safeTitle}" />
+  <meta property="og:description" content="${safeDesc}" />
+  <meta property="og:type" content="article" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="${safeTitle}" />
+  <meta name="twitter:description" content="${safeDesc}" />
+  <meta http-equiv="refresh" content="0;url=${safeTarget}" />
+</head>
+<body style="font-family:system-ui,sans-serif;background:#FAF6F1;color:#1E1B18;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;">
+  <div style="text-align:center;max-width:420px;">
+    <h1 style="font-size:20px;margin-bottom:8px;">${safeTitle}</h1>
+    <p style="font-size:14px;color:#6F675E;margin-bottom:16px;">${safeDesc}</p>
+    <a href="${safeTarget}" style="display:inline-block;padding:10px 18px;border-radius:12px;background:#DC624C;color:#fff;text-decoration:none;font-weight:600;font-size:14px;">Open in Audiory</a>
+  </div>
+</body>
+</html>`);
+});
+
 export default app;
+
 

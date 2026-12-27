@@ -18,6 +18,12 @@ import { PlayerPage } from './pages/PlayerPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { SubscriptionPage } from './pages/SubscriptionPage';
 import { AdminPage } from './pages/AdminPage';
+import { CommunityPage } from './pages/CommunityPage';
+import { PostDetailPage } from './pages/PostDetailPage';
+import { ArticleEditorPage } from './pages/ArticleEditorPage';
+import { CreatorProfilePage } from './pages/CreatorProfilePage';
+import { PublicationPage } from './pages/PublicationPage';
+import { NotificationsPage } from './pages/NotificationsPage';
 import {
   deleteBookAudioOnly,
   deleteBookCompletely,
@@ -29,14 +35,49 @@ import {
   updateBookPlaybackState,
 } from './services/libraryService';
 import { flushPendingProgressQueue } from './services/syncService';
+import { listUserNotifications } from './services/communityService';
 import type { CreateBookDestination } from './pages/CreateBookPage';
 import type { AppView, BookChapterRecord, BookRecord } from './types/audiory';
+import type { CommunityPost } from './types/community';
+
+function readInitialDeepLink(): {
+  view: AppView;
+  postId: string | null;
+  creatorUsername: string | null;
+  publicationSlug: string | null;
+} {
+  if (typeof window === 'undefined') {
+    return { view: 'home', postId: null, creatorUsername: null, publicationSlug: null };
+  }
+  const params = new URLSearchParams(window.location.search);
+  const qPost = params.get('post');
+  const qUser = params.get('u');
+  const qPub = params.get('pub');
+  const qView = params.get('view');
+
+  if (qPost) return { view: 'post-detail', postId: qPost, creatorUsername: null, publicationSlug: null };
+  if (qUser) return { view: 'creator-profile', postId: null, creatorUsername: qUser, publicationSlug: null };
+  if (qPub) return { view: 'publication', postId: null, creatorUsername: null, publicationSlug: qPub };
+  if (qView === 'community') return { view: 'community', postId: null, creatorUsername: null, publicationSlug: null };
+
+  const path = window.location.pathname.replace(/\/+$/, '');
+  const postMatch = path.match(/^\/post\/([^/]+)$/);
+  if (postMatch) return { view: 'post-detail', postId: decodeURIComponent(postMatch[1]), creatorUsername: null, publicationSlug: null };
+  const userMatch = path.match(/^\/u\/([^/]+)$/);
+  if (userMatch) return { view: 'creator-profile', postId: null, creatorUsername: decodeURIComponent(userMatch[1]), publicationSlug: null };
+  const pubMatch = path.match(/^\/pub\/([^/]+)$/);
+  if (pubMatch) return { view: 'publication', postId: null, creatorUsername: null, publicationSlug: decodeURIComponent(pubMatch[1]) };
+  if (path === '/community') return { view: 'community', postId: null, creatorUsername: null, publicationSlug: null };
+
+  return { view: 'home', postId: null, creatorUsername: null, publicationSlug: null };
+}
 
 const AudioryWorkspace: React.FC = () => {
   const { user, profile, authReady, isAdmin, signOutUser } = useAuth();
   const { loadAndPlay, activeBook, closePlayer, updateActiveBookMeta } = usePlayer();
 
-  const [view, setView] = useState<AppView>('home');
+  const initialLink = useRef(readInitialDeepLink()).current;
+  const [view, setView] = useState<AppView>(initialLink.view);
   const [pageLoading, setPageLoading] = useState(false);
   const navTimerRef = useRef<number | null>(null);
   const [books, setBooks] = useState<BookRecord[]>([]);
@@ -46,6 +87,39 @@ const AudioryWorkspace: React.FC = () => {
   const [loadingChapters, setLoadingChapters] = useState(false);
   const [readerJump, setReaderJump] = useState<{ chapterIndex?: number; blockIndex?: number }>({});
 
+  // Community state
+  const [selectedPostId, setSelectedPostId] = useState<string | null>(initialLink.postId);
+  const [selectedCreatorUsername, setSelectedCreatorUsername] = useState<string | null>(
+    initialLink.creatorUsername,
+  );
+  const [selectedPublicationSlug, setSelectedPublicationSlug] = useState<string | null>(
+    initialLink.publicationSlug,
+  );
+  const [editingArticlePost, setEditingArticlePost] = useState<CommunityPost | null>(null);
+  const [articleTargetPubId, setArticleTargetPubId] = useState<string | undefined>(undefined);
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
+
+  const syncUrl = useCallback(
+    (
+      nextView: AppView,
+      opts?: { postId?: string | null; username?: string | null; pubSlug?: string | null },
+    ) => {
+      if (typeof window === 'undefined') return;
+      let nextUrl = '/';
+      if (nextView === 'community') nextUrl = '/?view=community';
+      else if (nextView === 'post-detail' && opts?.postId)
+        nextUrl = `/?post=${encodeURIComponent(opts.postId)}`;
+      else if (nextView === 'creator-profile' && opts?.username)
+        nextUrl = `/?u=${encodeURIComponent(opts.username)}`;
+      else if (nextView === 'publication' && opts?.pubSlug)
+        nextUrl = `/?pub=${encodeURIComponent(opts.pubSlug)}`;
+      if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
+        window.history.replaceState({}, '', nextUrl);
+      }
+    },
+    [],
+  );
+
   const navigateToView = useCallback(
     (nextView: AppView) => {
       if (nextView === view) return;
@@ -53,6 +127,7 @@ const AudioryWorkspace: React.FC = () => {
         window.clearTimeout(navTimerRef.current);
       }
       setView(nextView);
+      syncUrl(nextView);
       setPageLoading(true);
       window.scrollTo({ top: 0, behavior: 'auto' });
       navTimerRef.current = window.setTimeout(() => {
@@ -60,8 +135,59 @@ const AudioryWorkspace: React.FC = () => {
         navTimerRef.current = null;
       }, 360);
     },
-    [view],
+    [view, syncUrl],
   );
+
+  const handleOpenPost = useCallback(
+    (postId: string) => {
+      setSelectedPostId(postId);
+      setView('post-detail');
+      syncUrl('post-detail', { postId });
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    },
+    [syncUrl],
+  );
+
+  const handleOpenCreator = useCallback(
+    (username: string) => {
+      setSelectedCreatorUsername(username);
+      setView('creator-profile');
+      syncUrl('creator-profile', { username });
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    },
+    [syncUrl],
+  );
+
+  const handleOpenPublication = useCallback(
+    (slug: string) => {
+      setSelectedPublicationSlug(slug);
+      setView('publication');
+      syncUrl('publication', { pubSlug: slug });
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    },
+    [syncUrl],
+  );
+
+  const handleOpenArticleEditor = useCallback(
+    (opts?: { post?: CommunityPost | null; publicationId?: string }) => {
+      setEditingArticlePost(opts?.post || null);
+      setArticleTargetPubId(opts?.publicationId);
+      navigateToView('article-editor');
+    },
+    [navigateToView],
+  );
+
+  useEffect(() => {
+    const onPopState = () => {
+      const link = readInitialDeepLink();
+      setSelectedPostId(link.postId);
+      setSelectedCreatorUsername(link.creatorUsername);
+      setSelectedPublicationSlug(link.publicationSlug);
+      setView(link.view);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -114,10 +240,14 @@ const AudioryWorkspace: React.FC = () => {
     if (authReady && user) {
       refreshBooks();
       flushPendingProgressQueue().catch(() => undefined);
+      listUserNotifications(user.uid)
+        .then((list) => setUnreadNotifications(list.filter((n) => !n.read).length))
+        .catch(() => undefined);
     } else if (authReady && !user) {
       setBooks([]);
       setSelectedBookId(null);
       setChapters([]);
+      setUnreadNotifications(0);
       setView('home');
     }
   }, [authReady, user, refreshBooks]);
@@ -254,7 +384,11 @@ const AudioryWorkspace: React.FC = () => {
       {!authReady ? null : !user ? (
         <LandingPage />
       ) : (
-        <AppShell activeView={view} onNavigate={navigateToView}>
+        <AppShell
+          activeView={view}
+          unreadNotifications={unreadNotifications}
+          onNavigate={navigateToView}
+        >
       {pageLoading ? (
         <PageSkeleton view={view} />
       ) : (
@@ -374,6 +508,65 @@ const AudioryWorkspace: React.FC = () => {
       )}
 
       {view === 'subscription' && <SubscriptionPage />}
+
+      {view === 'community' && (
+        <CommunityPage
+          onOpenPost={handleOpenPost}
+          onOpenCreator={handleOpenCreator}
+          onOpenPublication={handleOpenPublication}
+          onOpenArticleEditor={(pubId) => handleOpenArticleEditor({ publicationId: pubId })}
+        />
+      )}
+
+      {view === 'post-detail' && selectedPostId && (
+        <PostDetailPage
+          postId={selectedPostId}
+          onBack={() => navigateToView('community')}
+          onOpenCreator={handleOpenCreator}
+          onOpenPublication={handleOpenPublication}
+          onEditArticle={(post) => handleOpenArticleEditor({ post })}
+          onOpenPost={handleOpenPost}
+        />
+      )}
+
+      {view === 'article-editor' && (
+        <ArticleEditorPage
+          existingPost={editingArticlePost}
+          initialPublicationId={articleTargetPubId}
+          onBack={() => navigateToView('community')}
+          onPublished={(postId) => handleOpenPost(postId)}
+        />
+      )}
+
+      {view === 'creator-profile' && (
+        <CreatorProfilePage
+          username={selectedCreatorUsername || undefined}
+          onBack={() => navigateToView('community')}
+          onOpenPost={handleOpenPost}
+          onOpenCreator={handleOpenCreator}
+          onOpenPublication={handleOpenPublication}
+          onEditArticle={(post) => handleOpenArticleEditor({ post })}
+        />
+      )}
+
+      {view === 'publication' && selectedPublicationSlug && (
+        <PublicationPage
+          slug={selectedPublicationSlug}
+          onBack={() => navigateToView('community')}
+          onOpenPost={handleOpenPost}
+          onOpenCreator={handleOpenCreator}
+          onWriteArticle={(pubId) => handleOpenArticleEditor({ publicationId: pubId })}
+        />
+      )}
+
+      {view === 'notifications' && (
+        <NotificationsPage
+          onOpenPost={handleOpenPost}
+          onOpenCreator={handleOpenCreator}
+          onOpenPublication={handleOpenPublication}
+          onUnreadCountChange={setUnreadNotifications}
+        />
+      )}
 
       {view === 'admin' && isAdmin && (
         <AdminPage onBack={() => navigateToView('profile')} />

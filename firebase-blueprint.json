@@ -21,6 +21,10 @@
           "type": "object",
           "description": "Saved typography, layout, and theme preferences for the digital book reader."
         },
+        "notificationPreferences": {
+          "type": "object",
+          "description": "Private in-app notification preferences."
+        },
         "isDisabled": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -103,36 +107,12 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "ownerId",
-        "title",
-        "author",
-        "originalFilename",
-        "fileType",
-        "fileSizeBytes",
-        "category",
-        "description",
-        "language",
-        "coverUrl",
-        "processingStatus",
-        "audioStatus",
-        "errorMessage",
-        "audioMode",
-        "voiceName",
-        "ambiencePreset",
-        "chapterCount",
-        "hasChapters",
-        "totalWordCount",
-        "estimatedDurationSec",
-        "actualDurationSec",
-        "isLiked",
-        "isFinished",
-        "currentChapterIndex",
-        "currentPositionSec",
-        "progressPercent",
-        "lastPlayedAtMs",
-        "isSample",
-        "createdAt",
-        "updatedAt"
+        "ownerId", "title", "author", "originalFilename", "fileType", "fileSizeBytes",
+        "category", "description", "language", "coverUrl", "processingStatus", "audioStatus",
+        "errorMessage", "audioMode", "voiceName", "ambiencePreset", "chapterCount",
+        "hasChapters", "totalWordCount", "estimatedDurationSec", "actualDurationSec",
+        "isLiked", "isFinished", "currentChapterIndex", "currentPositionSec", "progressPercent",
+        "lastPlayedAtMs", "isSample", "createdAt", "updatedAt"
       ]
     },
     "BookChapter": {
@@ -156,20 +136,9 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "ownerId",
-        "bookId",
-        "index",
-        "title",
-        "contentText",
-        "wordCount",
-        "estimatedDurationSec",
-        "actualDurationSec",
-        "audioStatus",
-        "audioReady",
-        "audioSizeBytes",
-        "errorMessage",
-        "createdAt",
-        "updatedAt"
+        "ownerId", "bookId", "index", "title", "contentText", "wordCount",
+        "estimatedDurationSec", "actualDurationSec", "audioStatus", "audioReady",
+        "audioSizeBytes", "errorMessage", "createdAt", "updatedAt"
       ]
     },
     "Bookmark": {
@@ -186,16 +155,7 @@
         "note": { "type": "string", "maxLength": 400 },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "ownerId",
-        "bookId",
-        "chapterId",
-        "chapterIndex",
-        "chapterTitle",
-        "positionSec",
-        "note",
-        "createdAt"
-      ]
+      "required": ["ownerId", "bookId", "chapterId", "chapterIndex", "chapterTitle", "positionSec", "note", "createdAt"]
     },
     "ReadingAnnotation": {
       "title": "ReadingAnnotation",
@@ -218,20 +178,8 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "ownerId",
-        "bookId",
-        "chapterId",
-        "chapterIndex",
-        "chapterTitle",
-        "blockIndex",
-        "startOffset",
-        "endOffset",
-        "type",
-        "color",
-        "selectedText",
-        "note",
-        "createdAt",
-        "updatedAt"
+        "ownerId", "bookId", "chapterId", "chapterIndex", "chapterTitle", "blockIndex",
+        "startOffset", "endOffset", "type", "color", "selectedText", "note", "createdAt", "updatedAt"
       ]
     },
     "AudioGenerationJob": {
@@ -257,22 +205,9 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "ownerId",
-        "bookId",
-        "bookTitle",
-        "audioMode",
-        "voiceName",
-        "ambiencePreset",
-        "status",
-        "totalChapters",
-        "completedChapters",
-        "totalChunks",
-        "completedChunks",
-        "currentStep",
-        "errorMessage",
-        "retryCount",
-        "createdAt",
-        "updatedAt"
+        "ownerId", "bookId", "bookTitle", "audioMode", "voiceName", "ambiencePreset",
+        "status", "totalChapters", "completedChapters", "totalChunks", "completedChunks",
+        "currentStep", "errorMessage", "retryCount", "createdAt", "updatedAt"
       ]
     },
     "PlatformSettings": {
@@ -290,18 +225,262 @@
     },
     "AdminAuditLog": {
       "title": "AdminAuditLog",
-      "description": "Immutable record of sensitive administrative actions.",
+      "description": "Immutable record of sensitive administrative and moderation actions.",
       "type": "object",
       "properties": {
         "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "actorEmail": { "type": "string", "format": "email", "maxLength": 160 },
         "action": { "type": "string", "minLength": 2, "maxLength": 80 },
-        "targetType": { "type": "string", "enum": ["user", "job", "book", "settings"] },
+        "targetType": {
+          "type": "string",
+          "enum": ["user", "job", "book", "settings", "post", "comment", "profile", "publication", "report", "guidelines"]
+        },
         "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "detail": { "type": "string", "maxLength": 400 },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["actorUid", "actorEmail", "action", "targetType", "targetId", "detail", "createdAt"]
+    },
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Public creator profile isolated from private email/account PII and private library records.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "username": { "type": "string", "minLength": 3, "maxLength": 24, "pattern": "^[a-z0-9_]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "bio": { "type": "string", "maxLength": 320 },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "bannerUrl": { "type": "string", "maxLength": 500 },
+        "interests": { "type": "array", "maxItems": 12 },
+        "allowFollows": { "type": "boolean" },
+        "showPublicSnippets": { "type": "boolean" },
+        "followersCount": { "type": "number" },
+        "followingCount": { "type": "number" },
+        "postsCount": { "type": "number" },
+        "isSuspended": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid", "username", "displayName", "bio", "photoUrl", "bannerUrl",
+        "interests", "allowFollows", "showPublicSnippets",
+        "followersCount", "followingCount", "postsCount", "isSuspended",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "UsernameClaim": {
+      "title": "UsernameClaim",
+      "description": "Unique lowercase username reservation mapped to a creator uid.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "createdAt"]
+    },
+    "CommunityPost": {
+      "title": "CommunityPost",
+      "description": "Public editorial post, snippet card, long-form article, book recommendation, reading update, or reshare.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorUsername": { "type": "string", "minLength": 3, "maxLength": 24 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorPhotoUrl": { "type": "string", "maxLength": 500 },
+        "type": { "type": "string", "enum": ["snippet", "reflection", "article", "recommendation", "reading-update"] },
+        "status": { "type": "string", "enum": ["draft", "published", "removed"] },
+        "title": { "type": "string", "maxLength": 180 },
+        "subtitle": { "type": "string", "maxLength": 280 },
+        "content": { "type": "string", "maxLength": 80000 },
+        "excerpt": { "type": "string", "maxLength": 500 },
+        "snippetData": { "type": "object" },
+        "bookAttribution": { "type": "object" },
+        "publicationId": { "type": "string", "maxLength": 128 },
+        "publicationSlug": { "type": "string", "maxLength": 60 },
+        "publicationTitle": { "type": "string", "maxLength": 100 },
+        "tags": { "type": "array", "maxItems": 8 },
+        "coverImageUrl": { "type": "string", "maxLength": 500 },
+        "reshareOfPostId": { "type": "string", "maxLength": 128 },
+        "reshareMeta": { "type": "object" },
+        "allowComments": { "type": "boolean" },
+        "likesCount": { "type": "number" },
+        "commentsCount": { "type": "number" },
+        "resharesCount": { "type": "number" },
+        "publishedAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "authorId", "authorUsername", "authorName", "authorPhotoUrl",
+        "type", "status", "title", "subtitle", "content", "excerpt",
+        "tags", "coverImageUrl", "allowComments",
+        "likesCount", "commentsCount", "resharesCount", "publishedAtMs",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "CommunityLike": {
+      "title": "CommunityLike",
+      "description": "Unique like record keyed as {postId}__{userId}.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "userId", "createdAt"]
+    },
+    "CommunityComment": {
+      "title": "CommunityComment",
+      "description": "Public discussion comment or single-level reply on a community post.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "postAuthorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorUsername": { "type": "string", "minLength": 3, "maxLength": 24 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorPhotoUrl": { "type": "string", "maxLength": 500 },
+        "parentCommentId": { "type": "string", "maxLength": 128 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["active", "removed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "postId", "postAuthorId", "authorId", "authorUsername", "authorName",
+        "authorPhotoUrl", "parentCommentId", "body", "status", "createdAt", "updatedAt"
+      ]
+    },
+    "CommunityFollow": {
+      "title": "CommunityFollow",
+      "description": "Unique creator follow record keyed as {followerId}__{followingId}.",
+      "type": "object",
+      "properties": {
+        "followerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "followingId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["followerId", "followingId", "createdAt"]
+    },
+    "CommunitySave": {
+      "title": "CommunitySave",
+      "description": "Strictly private bookmarked community post record keyed as {userId}__{postId}.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "postId", "createdAt"]
+    },
+    "Publication": {
+      "title": "Publication",
+      "description": "Substack-inspired topic publication created by an Audiory creator.",
+      "type": "object",
+      "properties": {
+        "slug": { "type": "string", "minLength": 3, "maxLength": 48, "pattern": "^[a-z0-9\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 400 },
+        "logoUrl": { "type": "string", "maxLength": 500 },
+        "bannerUrl": { "type": "string", "maxLength": 500 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerUsername": { "type": "string", "minLength": 3, "maxLength": 24 },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "contributorIds": { "type": "array", "maxItems": 10 },
+        "topics": { "type": "array", "maxItems": 6 },
+        "followersCount": { "type": "number" },
+        "articlesCount": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "removed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "slug", "title", "description", "logoUrl", "bannerUrl",
+        "ownerId", "ownerUsername", "ownerName", "contributorIds", "topics",
+        "followersCount", "articlesCount", "status", "createdAt", "updatedAt"
+      ]
+    },
+    "PublicationSlugClaim": {
+      "title": "PublicationSlugClaim",
+      "description": "Unique lowercase publication slug reservation.",
+      "type": "object",
+      "properties": {
+        "pubId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["pubId", "ownerId", "createdAt"]
+    },
+    "PublicationFollow": {
+      "title": "PublicationFollow",
+      "description": "Unique publication subscription keyed as {pubId}__{userId}.",
+      "type": "object",
+      "properties": {
+        "pubId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["pubId", "userId", "createdAt"]
+    },
+    "CommunityNotification": {
+      "title": "CommunityNotification",
+      "description": "Private in-app notification record visible only to recipientId.",
+      "type": "object",
+      "properties": {
+        "recipientId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 80 },
+        "actorUsername": { "type": "string", "maxLength": 24 },
+        "actorPhotoUrl": { "type": "string", "maxLength": 500 },
+        "type": { "type": "string", "enum": ["follow", "like", "comment", "reply", "reshare", "publication", "new_post", "moderation"] },
+        "targetType": { "type": "string", "enum": ["post", "comment", "profile", "publication"] },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 280 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "recipientId", "actorId", "actorName", "actorUsername", "actorPhotoUrl",
+        "type", "targetType", "targetId", "message", "read", "createdAt"
+      ]
+    },
+    "CommunityReport": {
+      "title": "CommunityReport",
+      "description": "Moderation or copyright complaint submitted by a verified user and reviewed by admins.",
+      "type": "object",
+      "properties": {
+        "reporterId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reporterName": { "type": "string", "maxLength": 80 },
+        "targetType": { "type": "string", "enum": ["post", "comment", "profile", "publication"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetLabel": { "type": "string", "maxLength": 200 },
+        "category": { "type": "string", "enum": ["spam", "harassment", "impersonation", "copyright", "inappropriate", "misinformation", "other"] },
+        "details": { "type": "string", "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["open", "reviewed", "resolved", "dismissed"] },
+        "resolutionNote": { "type": "string", "maxLength": 600 },
+        "reviewedBy": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "reporterId", "reporterName", "targetType", "targetId", "targetLabel",
+        "category", "details", "status", "resolutionNote", "reviewedBy",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "CommunityConfig": {
+      "title": "CommunityConfig",
+      "description": "Publicly readable, admin-editable community guidelines and publishing limits.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "rulesText": { "type": "string", "maxLength": 8000 },
+        "snippetMaxChars": { "type": "number" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "rulesText", "snippetMaxChars", "updatedBy", "updatedAt"]
     }
   },
   "firestore": {
@@ -340,6 +519,58 @@
     "/adminAuditLogs/{logId}": {
       "schema": { "$ref": "#/entities/AdminAuditLog" },
       "description": "Immutable administrative audit logs."
+    },
+    "/publicProfiles/{uid}": {
+      "schema": { "$ref": "#/entities/PublicProfile" },
+      "description": "Public creator profiles strictly separate from private account PII and library data."
+    },
+    "/usernames/{username}": {
+      "schema": { "$ref": "#/entities/UsernameClaim" },
+      "description": "Unique lowercase username reservation documents."
+    },
+    "/communityPosts/{postId}": {
+      "schema": { "$ref": "#/entities/CommunityPost" },
+      "description": "Published community posts, snippets, articles, recommendations, and reading updates."
+    },
+    "/communityLikes/{likeId}": {
+      "schema": { "$ref": "#/entities/CommunityLike" },
+      "description": "Unique post likes keyed by {postId}__{userId}."
+    },
+    "/communityComments/{commentId}": {
+      "schema": { "$ref": "#/entities/CommunityComment" },
+      "description": "Public discussion comments and replies on community posts."
+    },
+    "/communityFollows/{followId}": {
+      "schema": { "$ref": "#/entities/CommunityFollow" },
+      "description": "Creator follow graph keyed by {followerId}__{followingId}."
+    },
+    "/communitySaves/{saveId}": {
+      "schema": { "$ref": "#/entities/CommunitySave" },
+      "description": "Strictly private saved community posts keyed by {userId}__{postId}."
+    },
+    "/publications/{pubId}": {
+      "schema": { "$ref": "#/entities/Publication" },
+      "description": "Creator-run topic publications."
+    },
+    "/publicationSlugs/{slug}": {
+      "schema": { "$ref": "#/entities/PublicationSlugClaim" },
+      "description": "Unique lowercase publication slug reservations."
+    },
+    "/publicationFollows/{followId}": {
+      "schema": { "$ref": "#/entities/PublicationFollow" },
+      "description": "Publication subscriptions keyed by {pubId}__{userId}."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/CommunityNotification" },
+      "description": "Private in-app notifications scoped strictly to recipientId."
+    },
+    "/communityReports/{reportId}": {
+      "schema": { "$ref": "#/entities/CommunityReport" },
+      "description": "User-submitted moderation and copyright reports reviewed by admins."
+    },
+    "/communityConfig/{configId}": {
+      "schema": { "$ref": "#/entities/CommunityConfig" },
+      "description": "Admin-managed public community guidelines and publishing limits."
     }
   }
 }

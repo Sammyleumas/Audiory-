@@ -358,5 +358,36 @@ export async function deleteOriginalDocument(uid: string, fileId: string, ext: s
   }
 }
 
+// ---------- Public Community Media (Strictly Separate from Private Books/Audio) ----------
+const COMMUNITY_MEDIA_ROOT = path.resolve(getDataRoot(), 'community-media');
 
+function resolveCommunityMediaPath(mediaId: string, ext: string): string {
+  if (!isValidResourceId(mediaId) || !ALLOWED_COVER_EXTS.has(ext)) {
+    throw new Error('Invalid community media identifier.');
+  }
+  const resolved = path.resolve(COMMUNITY_MEDIA_ROOT, `${mediaId}.${ext}`);
+  if (!resolved.startsWith(COMMUNITY_MEDIA_ROOT + path.sep)) {
+    throw new Error('Community media path escapes allowed directory.');
+  }
+  return resolved;
+}
 
+export async function saveCommunityMedia(
+  mediaId: string,
+  ext: 'png' | 'jpg' | 'webp',
+  buffer: Buffer,
+): Promise<{ sizeBytes: number }> {
+  const filePath = resolveCommunityMediaPath(mediaId, ext);
+  await fs.promises.mkdir(COMMUNITY_MEDIA_ROOT, { recursive: true });
+  await fs.promises.writeFile(filePath, buffer);
+  return { sizeBytes: buffer.length };
+}
+
+export function getCommunityMediaFilePath(mediaId: string, ext: string): string | null {
+  try {
+    const filePath = resolveCommunityMediaPath(mediaId, ext);
+    return fs.existsSync(filePath) ? filePath : null;
+  } catch {
+    return null;
+  }
+}

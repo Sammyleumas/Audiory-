@@ -92,6 +92,14 @@ export interface UserProfile {
   defaultAmbienceEnabled: boolean;
   copyrightAcknowledged: boolean;
   readingPreferences?: ReadingPreferences;
+  notificationPreferences?: {
+    follows: boolean;
+    likes: boolean;
+    comments: boolean;
+    reshares: boolean;
+    publications: boolean;
+    newPosts: boolean;
+  };
   isDisabled?: boolean;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
@@ -102,7 +110,17 @@ export interface AdminAuditLogRecord {
   actorUid: string;
   actorEmail: string;
   action: string;
-  targetType: 'user' | 'job' | 'settings';
+  targetType:
+    | 'user'
+    | 'job'
+    | 'book'
+    | 'settings'
+    | 'post'
+    | 'comment'
+    | 'profile'
+    | 'publication'
+    | 'report'
+    | 'guidelines';
   targetId: string;
   detail: string;
   createdAt?: Timestamp;
@@ -340,6 +358,12 @@ export interface AdminSubscriptionsSnapshot {
 export type AppView =
   | 'home'
   | 'library'
+  | 'community'
+  | 'post-detail'
+  | 'article-editor'
+  | 'creator-profile'
+  | 'publication'
+  | 'notifications'
   | 'create'
   | 'profile'
   | 'subscription'

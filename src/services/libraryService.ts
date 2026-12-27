@@ -97,6 +97,7 @@ export async function updateUserProfile(
       | 'defaultAmbienceEnabled'
       | 'copyrightAcknowledged'
       | 'readingPreferences'
+      | 'notificationPreferences'
     >
   >,
 ): Promise<void> {
@@ -132,6 +133,17 @@ export async function updateUserProfile(
       paragraphSpacing: Math.max(0.5, Math.min(2.0, Math.round(Number(rp.paragraphSpacing || 1.0) * 100) / 100)),
       readingWidth: rp.readingWidth,
       textAlign: rp.textAlign,
+    };
+  }
+  if (updates.notificationPreferences !== undefined) {
+    const np = updates.notificationPreferences;
+    payload.notificationPreferences = {
+      follows: Boolean(np.follows),
+      likes: Boolean(np.likes),
+      comments: Boolean(np.comments),
+      reshares: Boolean(np.reshares),
+      publications: Boolean(np.publications),
+      newPosts: Boolean(np.newPosts),
     };
   }
 

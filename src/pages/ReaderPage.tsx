@@ -6,6 +6,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Headphones,
   List,
   Maximize2,
@@ -16,6 +17,7 @@ import {
   RotateCcw,
   RotateCw,
   Search,
+  Sparkles,
   Trash2,
   Type,
   Volume2,
@@ -23,7 +25,10 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { usePlayer } from '../contexts/PlayerContext';
-import { fetchChapterAlignment } from '../services/api';
+import { explainPassageWithAi, fetchChapterAlignment } from '../services/api';
+import { ensurePublicProfile } from '../services/communityService';
+import { SnippetStudio } from '../components/SnippetStudio';
+import type { PublicProfile, SnippetStudioSeed } from '../types/community';
 import {
   createReadingAnnotation,
   deleteReadingAnnotation,
@@ -293,6 +298,27 @@ export const ReaderPage: React.FC<ReaderPageProps> = ({
 
   // Toast feedback
   const [toast, setToast] = useState('');
+
+  // Snippet Studio & Explain with AI
+  const [snippetSeed, setSnippetSeed] = useState<SnippetStudioSeed | null>(null);
+  const [creatorProfile, setCreatorProfile] = useState<PublicProfile | null>(null);
+  const [explainState, setExplainState] = useState<{
+    open: boolean;
+    passage: string;
+    chapterTitle: string;
+    mode: 'explain' | 'simplify' | 'context' | 'themes';
+    loading: boolean;
+    result: string;
+    error: string;
+  }>({
+    open: false,
+    passage: '',
+    chapterTitle: '',
+    mode: 'explain',
+    loading: false,
+    result: '',
+    error: '',
+  });
 
   // Read & Listen together mode
   const [listenBarOpen, setListenBarOpen] = useState(false);
@@ -1476,31 +1502,24 @@ export const ReaderPage: React.FC<ReaderPageProps> = ({
       {/* Selection Action Popover */}
       {selectionDraft && (
         <div
-          style={{ top: selectionDraft.rectTop, left: selectionDraft.rectLeft }}
-          className={`fixed z-[60] w-[264px] rounded-xl border shadow-xl p-2.5 font-sans ${theme.panel}`}
+          style={{ top: selectionDraft.rectTop, left: Math.max(12, Math.min(selectionDraft.rectLeft, typeof window !== 'undefined' ? window.innerWidth - 310 : selectionDraft.rectLeft)) }}
+          className={`fixed z-[60] w-[296px] rounded-2xl border shadow-xl p-2.5 font-sans ${theme.panel}`}
           onClick={(e) => e.stopPropagation()}
         >
           {!noteInputOpen ? (
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                {HIGHLIGHT_SWATCHES.map((sw) => (
-                  <button
-                    key={sw.color}
-                    type="button"
-                    onClick={() => handleSaveHighlight(sw.color)}
-                    title={`Highlight ${sw.label}`}
-                    className={`w-6 h-6 rounded-full ${sw.swatchClass} ring-1 ring-black/15 hover:scale-110 transition-transform cursor-pointer`}
-                  />
-                ))}
-              </div>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => setNoteInputOpen(true)}
-                  className={`px-2 py-1 rounded-lg text-xs font-medium ${theme.subtle} hover:opacity-85 cursor-pointer`}
-                >
-                  Note
-                </button>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  {HIGHLIGHT_SWATCHES.map((sw) => (
+                    <button
+                      key={sw.color}
+                      type="button"
+                      onClick={() => handleSaveHighlight(sw.color)}
+                      title={`Highlight ${sw.label}`}
+                      className={`w-6 h-6 rounded-full ${sw.swatchClass} ring-1 ring-black/15 hover:scale-110 transition-transform cursor-pointer`}
+                    />
+                  ))}
+                </div>
                 <button
                   type="button"
                   onClick={() => setSelectionDraft(null)}
@@ -1508,6 +1527,95 @@ export const ReaderPage: React.FC<ReaderPageProps> = ({
                   aria-label="Dismiss"
                 >
                   <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="grid grid-cols-4 gap-1 pt-1 border-t border-black/5 dark:border-white/10">
+                <button
+                  type="button"
+                  onClick={() => setNoteInputOpen(true)}
+                  className={`flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-[10px] font-medium ${theme.subtle} hover:opacity-85 cursor-pointer`}
+                >
+                  <MessageSquare className="w-3.5 h-3.5" />
+                  Note
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const passage = selectionDraft.selectedText;
+                    const chTitle = selectionDraft.chapterTitle;
+                    setSelectionDraft(null);
+                    setExplainState({
+                      open: true,
+                      passage,
+                      chapterTitle: chTitle,
+                      mode: 'explain',
+                      loading: true,
+                      result: '',
+                      error: '',
+                    });
+                    try {
+                      const out = await explainPassageWithAi({
+                        passage,
+                        bookTitle: book.title,
+                        bookAuthor: book.author,
+                        chapterTitle: chTitle,
+                        mode: 'explain',
+                      });
+                      setExplainState((prev) => ({ ...prev, loading: false, result: out }));
+                    } catch (err) {
+                      setExplainState((prev) => ({
+                        ...prev,
+                        loading: false,
+                        error: err instanceof Error ? err.message : 'Unable to explain passage.',
+                      }));
+                    }
+                  }}
+                  className={`flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-[10px] font-medium ${theme.subtle} hover:opacity-85 cursor-pointer`}
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-[#D96B52]" />
+                  Explain
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const seedData: SnippetStudioSeed = {
+                      excerpt: selectionDraft.selectedText,
+                      bookTitle: book.title,
+                      bookAuthor: book.author,
+                      chapterTitle: selectionDraft.chapterTitle,
+                    };
+                    setSelectionDraft(null);
+                    if (user && !creatorProfile) {
+                      ensurePublicProfile({
+                        uid: user.uid,
+                        displayName: profile?.displayName || user.displayName || 'Reader',
+                        photoUrl: user.photoURL || undefined,
+                      })
+                        .then(setCreatorProfile)
+                        .catch(() => undefined);
+                    }
+                    setSnippetSeed(seedData);
+                  }}
+                  className={`flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-[10px] font-medium ${theme.subtle} hover:opacity-85 cursor-pointer`}
+                >
+                  <BookOpen className="w-3.5 h-3.5 text-[#D96B52]" />
+                  Snippet
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(selectionDraft.selectedText);
+                      showToast('Text copied');
+                    } catch {
+                      showToast('Copy failed');
+                    }
+                    setSelectionDraft(null);
+                  }}
+                  className={`flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-[10px] font-medium ${theme.subtle} hover:opacity-85 cursor-pointer`}
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  Copy
                 </button>
               </div>
             </div>
@@ -1611,14 +1719,44 @@ export const ReaderPage: React.FC<ReaderPageProps> = ({
               className={`w-full rounded-xl border px-3 py-2 text-sm outline-none resize-none ${theme.border} ${theme.root}`}
             />
             <div className="flex items-center justify-between pt-1">
-              <button
-                type="button"
-                onClick={() => handleDeleteAnnotation(editingAnn.id)}
-                className="inline-flex items-center gap-1.5 text-xs text-red-500 hover:underline cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                Delete
-              </button>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => handleDeleteAnnotation(editingAnn.id)}
+                  className="inline-flex items-center gap-1.5 text-xs text-red-500 hover:underline cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Delete
+                </button>
+                {editingAnn.selectedText && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const ann = editingAnn;
+                      setEditingAnn(null);
+                      if (user && !creatorProfile) {
+                        ensurePublicProfile({
+                          uid: user.uid,
+                          displayName: profile?.displayName || user.displayName || 'Reader',
+                          photoUrl: user.photoURL || undefined,
+                        })
+                          .then(setCreatorProfile)
+                          .catch(() => undefined);
+                      }
+                      setSnippetSeed({
+                        excerpt: ann.selectedText,
+                        bookTitle: book.title,
+                        bookAuthor: book.author,
+                        chapterTitle: ann.chapterTitle,
+                      });
+                    }}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-[#D96B52] hover:underline cursor-pointer"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    Create Snippet
+                  </button>
+                )}
+              </div>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -1986,6 +2124,141 @@ export const ReaderPage: React.FC<ReaderPageProps> = ({
             </div>
           </aside>
         </div>
+      )}
+
+      {/* Contextual Explain with AI Modal */}
+      {explainState.open && (
+        <div
+          className="fixed inset-0 z-[72] bg-black/45 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setExplainState((prev) => ({ ...prev, open: false }))}
+        >
+          <div
+            className={`w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl border p-6 space-y-4 font-sans shadow-2xl ${theme.panel}`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className={`text-[11px] uppercase tracking-[0.14em] inline-flex items-center gap-1.5 ${theme.muted}`}>
+                  <Sparkles className="w-3.5 h-3.5 text-[#D96B52]" />
+                  Explain with AI
+                </p>
+                <h3 className="font-serif text-lg font-semibold mt-0.5 truncate max-w-xs">
+                  {explainState.chapterTitle || book.title}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setExplainState((prev) => ({ ...prev, open: false }))}
+                className={`p-1.5 rounded-full ${theme.muted} cursor-pointer`}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <blockquote className={`text-xs italic border-l-2 pl-3 ${theme.quoteBorder} line-clamp-3`}>
+              “{explainState.passage}”
+            </blockquote>
+
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {(
+                [
+                  { id: 'explain', label: 'Explain' },
+                  { id: 'simplify', label: 'Simplify' },
+                  { id: 'context', label: 'Context' },
+                  { id: 'themes', label: 'Themes' },
+                ] as const
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={async () => {
+                    setExplainState((prev) => ({
+                      ...prev,
+                      mode: m.id,
+                      loading: true,
+                      error: '',
+                    }));
+                    try {
+                      const out = await explainPassageWithAi({
+                        passage: explainState.passage,
+                        bookTitle: book.title,
+                        bookAuthor: book.author,
+                        chapterTitle: explainState.chapterTitle,
+                        mode: m.id,
+                      });
+                      setExplainState((prev) => ({ ...prev, loading: false, result: out }));
+                    } catch (err) {
+                      setExplainState((prev) => ({
+                        ...prev,
+                        loading: false,
+                        error: err instanceof Error ? err.message : 'Unable to explain passage.',
+                      }));
+                    }
+                  }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-medium border cursor-pointer ${
+                    explainState.mode === m.id
+                      ? 'border-[#D96B52] text-[#D96B52] bg-[#D96B52]/10'
+                      : `${theme.border} ${theme.muted}`
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="min-h-[96px] rounded-2xl p-4 bg-black/[0.03] dark:bg-white/[0.04] text-sm leading-relaxed">
+              {explainState.loading ? (
+                <p className={`text-xs ${theme.muted} animate-pulse`}>
+                  Reading passage and preparing a concise explanation…
+                </p>
+              ) : explainState.error ? (
+                <p className="text-xs text-red-500">{explainState.error}</p>
+              ) : (
+                <p className="whitespace-pre-wrap">{explainState.result}</p>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const passage = explainState.passage;
+                  const chTitle = explainState.chapterTitle;
+                  setExplainState((prev) => ({ ...prev, open: false }));
+                  setSnippetSeed({
+                    excerpt: passage,
+                    bookTitle: book.title,
+                    bookAuthor: book.author,
+                    chapterTitle: chTitle,
+                  });
+                }}
+                className={`px-3.5 py-2 rounded-xl text-xs font-medium border ${theme.border} cursor-pointer`}
+              >
+                Create Snippet
+              </button>
+              <button
+                type="button"
+                onClick={() => setExplainState((prev) => ({ ...prev, open: false }))}
+                className="px-4 py-2 rounded-xl bg-[#D96B52] text-white text-xs font-medium cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Snippet Studio Modal */}
+      {snippetSeed && (
+        <SnippetStudio
+          open={Boolean(snippetSeed)}
+          onClose={() => setSnippetSeed(null)}
+          seed={snippetSeed}
+          creatorProfile={creatorProfile}
+          onPublished={(_postId, status) => {
+            showToast(status === 'published' ? 'Snippet published to Community' : 'Snippet saved as draft');
+          }}
+        />
       )}
 
       {/* Subtle Toast */}

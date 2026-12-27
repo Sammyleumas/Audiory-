@@ -12,6 +12,11 @@ import {
   UserX,
   UserCheck,
   CreditCard,
+  ShieldAlert,
+  Flag,
+  Trash2,
+  RotateCw,
+  Save,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import {
@@ -35,12 +40,28 @@ import {
   type BookRecord,
   type UserProfile,
 } from '../types/audiory';
+import {
+  adminListAllPostsForModeration,
+  adminListCommunityReports,
+  adminResolveReport,
+  adminSaveCommunityGuidelines,
+  adminSetPostStatus,
+  adminSetProfileSuspended,
+  getCommunityGuidelines,
+  listPublicProfiles,
+} from '../services/communityService';
+import type {
+  CommunityGuidelinesConfig,
+  CommunityPost,
+  CommunityReport,
+  PublicProfile,
+} from '../types/community';
 
 interface AdminPageProps {
   onBack: () => void;
 }
 
-type AdminTab = 'overview' | 'subscriptions' | 'users' | 'jobs' | 'audit';
+type AdminTab = 'overview' | 'subscriptions' | 'users' | 'jobs' | 'moderation' | 'audit';
 type JobFilter = 'all' | 'active' | 'completed' | 'failed';
 
 export const AdminPage: React.FC<AdminPageProps> = ({ onBack }) => {
@@ -65,6 +86,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({ onBack }) => {
     userCountWithAudio: number;
   } | null>(null);
   const [subSnapshot, setSubSnapshot] = useState<AdminSubscriptionsSnapshot | null>(null);
+  const [reports, setReports] = useState<CommunityReport[]>([]);
+  const [modPosts, setModPosts] = useState<CommunityPost[]>([]);
+  const [creatorProfiles, setCreatorProfiles] = useState<PublicProfile[]>([]);
+  const [guidelines, setGuidelines] = useState<CommunityGuidelinesConfig | null>(null);
+  const [guideTitle, setGuideTitle] = useState('');
+  const [guideRules, setGuideRules] = useState('');
+  const [guideMaxChars, setGuideMaxChars] = useState(600);
 
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -75,7 +103,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ onBack }) => {
     setLoading(true);
     setError('');
     try {
-      const [u, b, j, h, st, logs, subs] = await Promise.all([
+      const [u, b, j, h, st, logs, subs, reps, mPosts, cProfs, guide] = await Promise.all([
         adminListAllUsers(),
         adminListAllBooks(),
         adminListAllJobs(),
@@ -83,6 +111,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({ onBack }) => {
         fetchAdminStorageSummary().catch(() => null),
         listAdminAuditLogs().catch(() => []),
         fetchAdminSubscriptions().catch(() => null),
+        adminListCommunityReports().catch(() => []),
+        adminListAllPostsForModeration().catch(() => []),
+        listPublicProfiles(100).catch(() => []),
+        getCommunityGuidelines().catch(() => null),
       ]);
       setUsers(u);
       setBooks(b);
@@ -91,6 +123,15 @@ export const AdminPage: React.FC<AdminPageProps> = ({ onBack }) => {
       setStorageSummary(st);
       setAuditLogs(logs);
       setSubSnapshot(subs);
+      setReports(reps);
+      setModPosts(mPosts);
+      setCreatorProfiles(cProfs);
+      if (guide) {
+        setGuidelines(guide);
+        setGuideTitle(guide.title);
+        setGuideRules(guide.rulesText);
+        setGuideMaxChars(guide.snippetMaxChars || 600);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load admin records.');
     } finally {
@@ -167,6 +208,121 @@ export const AdminPage: React.FC<AdminPageProps> = ({ onBack }) => {
     }
   };
 
+  const handleResolveReport = async (
+    rep: CommunityReport,
+    status: 'resolved' | 'dismissed',
+  ) => {
+    if (!user) return;
+    setBusyId(rep.id);
+    setError('');
+    setNotice('');
+    try {
+      await adminResolveReport({
+        actorUid: user.uid,
+        actorEmail: user.email || '',
+        report: rep,
+        status,
+        resolutionNote: status === 'resolved' ? 'Reviewed and actioned by moderator.' : 'No violation found.',
+      });
+      setReports((prev) =>
+        prev.map((r) => (r.id === rep.id ? { ...r, status, reviewedBy: user.email || '' } : r)),
+      );
+      setAuditLogs(await listAdminAuditLogs().catch(() => []));
+      setNotice(`Report marked as ${status}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update report.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleSetPostModStatus = async (
+    post: CommunityPost,
+    status: 'published' | 'removed',
+  ) => {
+    if (!user) return;
+    setBusyId(post.id);
+    setError('');
+    setNotice('');
+    try {
+      await adminSetPostStatus({
+        actorUid: user.uid,
+        actorEmail: user.email || '',
+        postId: post.id,
+        status,
+        reason: status === 'removed' ? 'Moderation review' : 'Restored after review',
+      });
+      setModPosts((prev) => prev.map((p) => (p.id === post.id ? { ...p, status } : p)));
+      setAuditLogs(await listAdminAuditLogs().catch(() => []));
+      setNotice(`Post ${status === 'removed' ? 'removed' : 'restored'}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update post status.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleToggleCreatorSuspended = async (target: PublicProfile) => {
+    if (!user) return;
+    if (target.uid === user.uid) {
+      setError('You cannot suspend your own creator profile.');
+      return;
+    }
+    setBusyId(target.uid);
+    setError('');
+    setNotice('');
+    try {
+      const next = !target.isSuspended;
+      await adminSetProfileSuspended({
+        actorUid: user.uid,
+        actorEmail: user.email || '',
+        targetUid: target.uid,
+        targetUsername: target.username,
+        isSuspended: next,
+      });
+      setCreatorProfiles((prev) =>
+        prev.map((p) => (p.uid === target.uid ? { ...p, isSuspended: next } : p)),
+      );
+      setAuditLogs(await listAdminAuditLogs().catch(() => []));
+      setNotice(`${next ? 'Suspended' : 'Restored'} @${target.username}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update creator status.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleSaveGuidelines = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    setBusyId('guidelines');
+    setError('');
+    setNotice('');
+    try {
+      await adminSaveCommunityGuidelines({
+        actorUid: user.uid,
+        actorEmail: user.email || '',
+        title: guideTitle,
+        rulesText: guideRules,
+        snippetMaxChars: guideMaxChars,
+      });
+      setGuidelines({
+        title: guideTitle,
+        rulesText: guideRules,
+        snippetMaxChars: guideMaxChars,
+        updatedBy: user.uid,
+      });
+      setAuditLogs(await listAdminAuditLogs().catch(() => []));
+      setNotice('Community guidelines saved.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save guidelines.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const openReportsCount = reports.filter((r) => r.status === 'open').length;
+
   const booksCountByUser = books.reduce<Record<string, number>>((acc, b) => {
     acc[b.ownerId] = (acc[b.ownerId] || 0) + 1;
     return acc;
@@ -228,6 +384,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({ onBack }) => {
             },
             { id: 'users', label: `Users (${users.length})`, icon: Users },
             { id: 'jobs', label: `Jobs (${jobs.length})`, icon: HardDrive },
+            {
+              id: 'moderation',
+              label: `Moderation (${openReportsCount})`,
+              icon: ShieldAlert,
+            },
             { id: 'audit', label: `Audit Log (${auditLogs.length})`, icon: FileText },
           ] as const
         ).map((item) => {
@@ -627,6 +788,249 @@ export const AdminPage: React.FC<AdminPageProps> = ({ onBack }) => {
             </div>
           )}
         </section>
+      )}
+
+      {/* MODERATION TAB */}
+      {tab === 'moderation' && (
+        <div className="space-y-6">
+          {/* Reports Queue */}
+          <section className="bg-white dark:bg-[#1E1B18] rounded-3xl p-6 space-y-4 shadow-[0_8px_24px_-16px_rgba(30,27,24,0.12)]">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-xl font-semibold">Community Reports Queue</h2>
+                <p className="text-xs text-[#6F675E] dark:text-[#A89F95] mt-0.5">
+                  {openReportsCount} open report{openReportsCount === 1 ? '' : 's'} awaiting review
+                </p>
+              </div>
+              <Flag className="w-5 h-5 text-[#DC624C]" />
+            </div>
+
+            {reports.length === 0 ? (
+              <p className="text-sm text-[#6F675E] dark:text-[#A89F95]">
+                No community reports have been submitted yet.
+              </p>
+            ) : (
+              <div className="divide-y divide-[#EFE7DC] dark:divide-[#2A2520]">
+                {reports.map((rep) => (
+                  <div key={rep.id} className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span
+                          className={`px-2 py-0.5 rounded-lg font-semibold uppercase tracking-wide ${
+                            rep.category === 'copyright'
+                              ? 'bg-[#FBE9E5] dark:bg-[#3A221E] text-[#9A3323] dark:text-[#F7A394]'
+                              : 'bg-[#FAF6F1] dark:bg-[#26211C] text-[#6F675E] dark:text-[#A89F95]'
+                          }`}
+                        >
+                          {rep.category}
+                        </span>
+                        <span className="font-mono text-[#8E857B]">
+                          {rep.targetType} · {rep.targetLabel}
+                        </span>
+                        <span
+                          className={`font-semibold capitalize ${
+                            rep.status === 'open'
+                              ? 'text-[#DC624C]'
+                              : rep.status === 'resolved'
+                              ? 'text-[#2F7A4A]'
+                              : 'text-[#8E857B]'
+                          }`}
+                        >
+                          {rep.status}
+                        </span>
+                      </div>
+                      {rep.details && (
+                        <p className="text-sm text-[#3F3933] dark:text-[#DED6CC]">{rep.details}</p>
+                      )}
+                      <p className="text-[11px] text-[#8E857B]">
+                        Reported by {rep.reporterName} · {formatTimestamp(rep.createdAt)}
+                      </p>
+                    </div>
+                    {rep.status === 'open' && (
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={busyId === rep.id}
+                          onClick={() => handleResolveReport(rep, 'resolved')}
+                          className="px-3 py-1.5 rounded-xl bg-[#EEF5F0] dark:bg-[#1E2E24] text-[#2F7A4A] dark:text-[#86C99E] text-xs font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          Resolve
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyId === rep.id}
+                          onClick={() => handleResolveReport(rep, 'dismissed')}
+                          className="px-3 py-1.5 rounded-xl bg-[#FAF6F1] dark:bg-[#26211C] text-[#6F675E] text-xs font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          Dismiss
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* Posts Moderation */}
+          <section className="bg-white dark:bg-[#1E1B18] rounded-3xl p-6 space-y-4 shadow-[0_8px_24px_-16px_rgba(30,27,24,0.12)]">
+            <h2 className="font-display text-xl font-semibold">Recent Community Posts</h2>
+            {modPosts.length === 0 ? (
+              <p className="text-sm text-[#6F675E] dark:text-[#A89F95]">No community posts yet.</p>
+            ) : (
+              <div className="divide-y divide-[#EFE7DC] dark:divide-[#2A2520]">
+                {modPosts.slice(0, 25).map((p) => (
+                  <div key={p.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0 max-w-lg">
+                      <p className="text-sm font-semibold truncate">
+                        {p.title || p.snippetData?.bookTitle || `${p.type} post`}
+                      </p>
+                      <p className="text-xs text-[#6F675E] dark:text-[#A89F95]">
+                        @{p.authorUsername} · {p.type} ·{' '}
+                        <span
+                          className={
+                            p.status === 'removed'
+                              ? 'text-[#B43726] font-semibold'
+                              : p.status === 'published'
+                              ? 'text-[#2F7A4A]'
+                              : 'text-[#8E857B]'
+                          }
+                        >
+                          {p.status}
+                        </span>
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {p.status !== 'removed' ? (
+                        <button
+                          type="button"
+                          disabled={busyId === p.id}
+                          onClick={() => handleSetPostModStatus(p, 'removed')}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FBE9E5] dark:bg-[#3A221E] text-[#B43726] dark:text-[#F7A394] text-xs font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Remove
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busyId === p.id}
+                          onClick={() => handleSetPostModStatus(p, 'published')}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#EEF5F0] dark:bg-[#1E2E24] text-[#2F7A4A] dark:text-[#86C99E] text-xs font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          <RotateCw className="w-3.5 h-3.5" />
+                          Restore
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* Creator Profiles Suspension */}
+          <section className="bg-white dark:bg-[#1E1B18] rounded-3xl p-6 space-y-4 shadow-[0_8px_24px_-16px_rgba(30,27,24,0.12)]">
+            <h2 className="font-display text-xl font-semibold">Creator Profiles</h2>
+            {creatorProfiles.length === 0 ? (
+              <p className="text-sm text-[#6F675E] dark:text-[#A89F95]">
+                No public creator profiles created yet.
+              </p>
+            ) : (
+              <div className="divide-y divide-[#EFE7DC] dark:divide-[#2A2520]">
+                {creatorProfiles.map((cp) => (
+                  <div key={cp.uid} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-semibold">{cp.displayName}</p>
+                      <p className="text-xs font-mono text-[#6F675E] dark:text-[#A89F95]">
+                        @{cp.username} · {cp.followersCount || 0} followers ·{' '}
+                        <span className={cp.isSuspended ? 'text-[#B43726] font-semibold' : 'text-[#2F7A4A]'}>
+                          {cp.isSuspended ? 'Suspended' : 'Active'}
+                        </span>
+                      </p>
+                    </div>
+                    {cp.uid !== user?.uid && (
+                      <button
+                        type="button"
+                        disabled={busyId === cp.uid}
+                        onClick={() => handleToggleCreatorSuspended(cp)}
+                        className="px-3 py-1.5 rounded-xl bg-[#FAF6F1] dark:bg-[#26211C] text-xs font-semibold hover:bg-[#EFE7DC] cursor-pointer disabled:opacity-50"
+                      >
+                        {cp.isSuspended ? 'Restore creator' : 'Suspend creator'}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* Community Guidelines & Snippet Limit */}
+          <form
+            onSubmit={handleSaveGuidelines}
+            className="bg-white dark:bg-[#1E1B18] rounded-3xl p-6 space-y-4 shadow-[0_8px_24px_-16px_rgba(30,27,24,0.12)]"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="font-display text-xl font-semibold">
+                Community Guidelines &amp; Copyright Limit
+              </h2>
+              {guidelines && (
+                <span className="text-[11px] font-mono text-[#8E857B]">
+                  Snippet cap: {guidelines.snippetMaxChars} chars
+                </span>
+              )}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="sm:col-span-2 space-y-1.5">
+                <label className="text-xs font-semibold text-[#6F675E] dark:text-[#A89F95]">
+                  Title
+                </label>
+                <input
+                  type="text"
+                  value={guideTitle}
+                  onChange={(e) => setGuideTitle(e.target.value)}
+                  maxLength={120}
+                  className="w-full rounded-xl bg-[#FAF6F1] dark:bg-[#26211C] border border-[#E7DFD5] dark:border-[#342E28] px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#DC624C]"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-[#6F675E] dark:text-[#A89F95]">
+                  Snippet max characters
+                </label>
+                <input
+                  type="number"
+                  min={100}
+                  max={1000}
+                  value={guideMaxChars}
+                  onChange={(e) => setGuideMaxChars(Number(e.target.value))}
+                  className="w-full rounded-xl bg-[#FAF6F1] dark:bg-[#26211C] border border-[#E7DFD5] dark:border-[#342E28] px-3.5 py-2.5 text-sm font-mono focus:outline-none focus:border-[#DC624C]"
+                />
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-[#6F675E] dark:text-[#A89F95]">
+                Guidelines text
+              </label>
+              <textarea
+                rows={5}
+                value={guideRules}
+                onChange={(e) => setGuideRules(e.target.value)}
+                maxLength={8000}
+                className="w-full rounded-xl bg-[#FAF6F1] dark:bg-[#26211C] border border-[#E7DFD5] dark:border-[#342E28] px-3.5 py-2.5 text-sm leading-relaxed focus:outline-none focus:border-[#DC624C]"
+              />
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={busyId === 'guidelines'}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#DC624C] hover:bg-[#C8503B] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                <Save className="w-3.5 h-3.5" />
+                Save guidelines
+              </button>
+            </div>
+          </form>
+        </div>
       )}
 
       {/* AUDIT LOG TAB */}

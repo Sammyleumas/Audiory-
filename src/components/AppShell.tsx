@@ -12,6 +12,8 @@ import {
   Pause,
   X,
   CreditCard,
+  Compass,
+  Bell,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { usePlayer } from '../contexts/PlayerContext';
@@ -21,11 +23,17 @@ import type { AppView } from '../types/audiory';
 
 interface AppShellProps {
   activeView: AppView;
+  unreadNotifications?: number;
   onNavigate: (view: AppView) => void;
   children: React.ReactNode;
 }
 
-export const AppShell: React.FC<AppShellProps> = ({ activeView, onNavigate, children }) => {
+export const AppShell: React.FC<AppShellProps> = ({
+  activeView,
+  unreadNotifications = 0,
+  onNavigate,
+  children,
+}) => {
   const { user, profile, isAdmin, theme, toggleTheme } = useAuth();
   const {
     activeBook,
@@ -39,7 +47,8 @@ export const AppShell: React.FC<AppShellProps> = ({ activeView, onNavigate, chil
 
   const navItems: Array<{ id: AppView; label: string; mobileLabel: string; icon: React.ElementType }> = [
     { id: 'home', label: 'Home', mobileLabel: 'Home', icon: Home },
-    { id: 'library', label: 'My Books', mobileLabel: 'My Books', icon: Library },
+    { id: 'community', label: 'Community', mobileLabel: 'Community', icon: Compass },
+    { id: 'library', label: 'My Books', mobileLabel: 'Library', icon: Library },
     { id: 'create', label: 'Add Book', mobileLabel: 'Add', icon: PlusCircle },
     { id: 'profile', label: 'Profile', mobileLabel: 'Profile', icon: User },
   ];
@@ -49,6 +58,15 @@ export const AppShell: React.FC<AppShellProps> = ({ activeView, onNavigate, chil
     if (
       id === 'library' &&
       (activeView === 'book-detail' || activeView === 'generate' || activeView === 'reader')
+    ) {
+      return true;
+    }
+    if (
+      id === 'community' &&
+      (activeView === 'post-detail' ||
+        activeView === 'article-editor' ||
+        activeView === 'creator-profile' ||
+        activeView === 'publication')
     ) {
       return true;
     }
@@ -95,6 +113,25 @@ export const AppShell: React.FC<AppShellProps> = ({ activeView, onNavigate, chil
               </button>
             );
           })}
+
+          <button
+            onClick={() => onNavigate('notifications')}
+            className={`w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-2xl text-sm font-medium transition-colors cursor-pointer ${
+              activeView === 'notifications'
+                ? 'bg-white dark:bg-[#24201C] text-[#DC624C] dark:text-[#F07F68] shadow-[0_4px_16px_-8px_rgba(30,27,24,0.16)]'
+                : 'text-[#6F675E] dark:text-[#A89F95] hover:text-[#1E1B18] dark:hover:text-[#F5F0EA] hover:bg-white/60 dark:hover:bg-[#201C18]'
+            }`}
+          >
+            <span className="flex items-center gap-3">
+              <Bell className="w-5 h-5 shrink-0" strokeWidth={activeView === 'notifications' ? 2.2 : 1.8} />
+              <span className="whitespace-nowrap">Notifications</span>
+            </span>
+            {unreadNotifications > 0 && (
+              <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#DC624C] text-white text-[11px] font-mono font-semibold flex items-center justify-center">
+                {unreadNotifications > 99 ? '99+' : unreadNotifications}
+              </span>
+            )}
+          </button>
 
           <button
             onClick={() => onNavigate('subscription')}
@@ -162,13 +199,25 @@ export const AppShell: React.FC<AppShellProps> = ({ activeView, onNavigate, chil
             </span>
             <span className="font-display text-lg font-semibold">Audiory</span>
           </button>
-          <button
-            onClick={toggleTheme}
-            aria-label="Toggle theme"
-            className="w-10 h-10 rounded-full flex items-center justify-center text-[#6F675E] dark:text-[#A89F95] cursor-pointer"
-          >
-            {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              onClick={() => onNavigate('notifications')}
+              aria-label="Notifications"
+              className="relative w-10 h-10 rounded-full flex items-center justify-center text-[#6F675E] dark:text-[#A89F95] cursor-pointer"
+            >
+              <Bell className="w-4 h-4" />
+              {unreadNotifications > 0 && (
+                <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-[#DC624C]" />
+              )}
+            </button>
+            <button
+              onClick={toggleTheme}
+              aria-label="Toggle theme"
+              className="w-10 h-10 rounded-full flex items-center justify-center text-[#6F675E] dark:text-[#A89F95] cursor-pointer"
+            >
+              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+          </div>
         </header>
 
         <main
@@ -238,7 +287,7 @@ export const AppShell: React.FC<AppShellProps> = ({ activeView, onNavigate, chil
 
       {/* Mobile Bottom Navigation */}
       <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#FAF6F1]/95 dark:bg-[#191613]/95 backdrop-blur-md border-t border-[#E7DFD5] dark:border-[#28231E] pb-safe">
-        <div className="grid grid-cols-4 items-center h-16 px-2">
+        <div className="grid grid-cols-5 items-center h-16 px-1">
           {navItems.map((item) => {
             const active = isNavActive(item.id);
             const Icon = item.icon;

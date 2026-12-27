@@ -222,7 +222,82 @@ export const PageSkeleton: React.FC<{ view: AppView }> = ({ view }) => {
     );
   }
 
-  // Profile, Subscription, Generate, Admin
+  if (view === 'community') {
+    return (
+      <div className="max-w-5xl mx-auto space-y-6" aria-busy="true" aria-label="Opening community">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="space-y-2">
+            <Bone className="h-9 w-48 rounded-xl" />
+            <Bone className="h-4 w-72 rounded-lg" />
+          </div>
+          <div className="flex gap-2">
+            <Bone className="h-10 w-28 rounded-xl" />
+            <Bone className="h-10 w-28 rounded-xl" />
+          </div>
+        </div>
+        <div className="flex gap-2">
+          {[1, 2, 3, 4, 5].map((i) => (
+            <Bone key={i} className="h-9 w-24 rounded-full" />
+          ))}
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="lg:col-span-2 space-y-4">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="bg-white dark:bg-[#1E1B18] rounded-[28px] p-6 space-y-4">
+                <div className="flex items-center gap-3">
+                  <Bone className="w-10 h-10 rounded-full shrink-0" />
+                  <div className="space-y-1.5 flex-1">
+                    <Bone className="h-4 w-40 rounded-lg" />
+                    <Bone className="h-3 w-24 rounded-lg" />
+                  </div>
+                </div>
+                <Bone className="h-5 w-3/4 rounded-lg" />
+                <Bone className="h-24 w-full rounded-2xl" />
+              </div>
+            ))}
+          </div>
+          <div className="space-y-4">
+            <Bone className="h-48 w-full rounded-[28px]" />
+            <Bone className="h-48 w-full rounded-[28px]" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (view === 'creator-profile' || view === 'publication') {
+    return (
+      <div className="max-w-4xl mx-auto space-y-6" aria-busy="true" aria-label="Opening page">
+        <div className="bg-white dark:bg-[#1E1B18] rounded-[28px] overflow-hidden">
+          <Bone className="h-40 w-full rounded-none" />
+          <div className="p-6 space-y-3">
+            <Bone className="w-20 h-20 rounded-full -mt-14" />
+            <Bone className="h-7 w-48 rounded-lg" />
+            <Bone className="h-4 w-32 rounded-lg" />
+            <Bone className="h-4 w-3/4 rounded-lg" />
+          </div>
+        </div>
+        <Bone className="h-44 w-full rounded-[28px]" />
+      </div>
+    );
+  }
+
+  if (view === 'post-detail' || view === 'article-editor') {
+    return (
+      <div className="max-w-3xl mx-auto space-y-6" aria-busy="true" aria-label="Opening article">
+        <Bone className="h-9 w-3/4 rounded-xl" />
+        <Bone className="h-5 w-1/2 rounded-lg" />
+        <Bone className="h-64 w-full rounded-[28px]" />
+        <div className="space-y-3">
+          {[1, 2, 3, 4].map((i) => (
+            <Bone key={i} className="h-4 w-full rounded-lg" />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  // Profile, Subscription, Generate, Admin, Notifications
   return (
     <div className="max-w-3xl mx-auto space-y-6 pb-8" aria-busy="true" aria-label="Opening page">
       <div className="space-y-2">

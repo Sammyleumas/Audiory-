@@ -415,3 +415,47 @@ export async function deleteOriginalDocumentFile(
   ).catch(() => undefined);
 }
 
+export async function uploadCommunityMedia(file: File): Promise<{
+  ok: boolean;
+  mediaId: string;
+  url: string;
+  sizeBytes: number;
+}> {
+  const headers = await getBearerHeaders();
+  const formData = new FormData();
+  formData.append('image', file);
+  const res = await fetch('/api/community/media', {
+    method: 'POST',
+    headers,
+    body: formData,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new ApiError(data.error || 'Could not upload image.', res.status, data.code);
+  }
+  return data;
+}
+
+export async function explainPassageWithAi(params: {
+  passage: string;
+  bookTitle?: string;
+  bookAuthor?: string;
+  chapterTitle?: string;
+  mode?: 'explain' | 'simplify' | 'context' | 'themes';
+}): Promise<string> {
+  const headers = await getBearerHeaders();
+  const res = await fetch('/api/ai/explain-passage', {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new ApiError(
+      data.error || 'Unable to generate explanation right now.',
+      res.status,
+      data.code,
+    );
+  }
+  return String(data.explanation || '');
+}
