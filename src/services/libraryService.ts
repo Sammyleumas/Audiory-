@@ -13,17 +13,22 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
-import { deleteBookServerAudio } from './api';
+import { deleteBookServerAudio, deleteOriginalDocumentFile } from './api';
 import { removeCachedBookAudio } from './offlineStore';
+import { removeCachedBookBlocks } from './readingContentService';
 import type {
   AdminAuditLogRecord,
   AmbiencePreset,
+  AnnotationType,
   AudioJobRecord,
   AudioMode,
   BookChapterRecord,
   BookmarkRecord,
   BookRecord,
   FileFormat,
+  HighlightColor,
+  ReadingAnnotationRecord,
+  ReadingPreferences,
   UserProfile,
   VoiceId,
 } from '../types/audiory';
@@ -91,6 +96,7 @@ export async function updateUserProfile(
       | 'defaultAmbienceVolume'
       | 'defaultAmbienceEnabled'
       | 'copyrightAcknowledged'
+      | 'readingPreferences'
     >
   >,
 ): Promise<void> {
@@ -115,6 +121,18 @@ export async function updateUserProfile(
   }
   if (updates.copyrightAcknowledged !== undefined) {
     payload.copyrightAcknowledged = Boolean(updates.copyrightAcknowledged);
+  }
+  if (updates.readingPreferences !== undefined) {
+    const rp: ReadingPreferences = updates.readingPreferences;
+    payload.readingPreferences = {
+      theme: rp.theme,
+      fontFamily: rp.fontFamily,
+      fontSize: Math.max(14, Math.min(28, Math.round(Number(rp.fontSize) || 18))),
+      lineHeight: Math.max(1.35, Math.min(2.2, Math.round(Number(rp.lineHeight || 1.75) * 100) / 100)),
+      paragraphSpacing: Math.max(0.5, Math.min(2.0, Math.round(Number(rp.paragraphSpacing || 1.0) * 100) / 100)),
+      readingWidth: rp.readingWidth,
+      textAlign: rp.textAlign,
+    };
   }
 
   try {
@@ -201,6 +219,9 @@ export async function finalizeBookExtraction(params: {
   coverUrl: string;
   ambiencePreset: AmbiencePreset;
   hasChapters: boolean;
+  originalFileId?: string;
+  originalFileExt?: FileFormat;
+  totalPages?: number;
   chapters: Array<{
     index: number;
     title: string;
@@ -251,20 +272,30 @@ export async function finalizeBookExtraction(params: {
       await batch.commit();
     }
 
-    await updateDoc(bookRef, {
+    const updatePayload: Record<string, unknown> = {
       title: clampString(params.title || 'Untitled Book', 200),
       author: clampString(params.author || 'Unknown Author', 150),
       category: clampString(params.category || 'General', 60),
       description: clampString(params.description || '', 1500),
       coverUrl: clampString(params.coverUrl || '', 500),
       processingStatus: 'ready',
+      hasReadingContent: slice.length > 0,
+      readingStatus: slice.length > 0 ? 'ready' : 'none',
+      hasOriginalFile: Boolean(params.originalFileId && params.originalFileExt),
       errorMessage: '',
       chapterCount: slice.length,
       hasChapters: params.hasChapters,
       totalWordCount,
       estimatedDurationSec,
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (params.originalFileId) updatePayload.originalFileId = clampString(params.originalFileId, 128);
+    if (params.originalFileExt) updatePayload.originalFileExt = params.originalFileExt;
+    if (typeof params.totalPages === 'number' && params.totalPages > 0) {
+      updatePayload.totalPages = Math.floor(params.totalPages);
+    }
+
+    await updateDoc(bookRef, updatePayload);
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `books/${params.bookId}`);
   }
@@ -385,6 +416,48 @@ export async function updateBookPlaybackState(
   }
 }
 
+export async function updateBookReadingState(
+  bookId: string,
+  updates: {
+    readingChapterIndex?: number;
+    readingBlockIndex?: number;
+    readingProgressPercent?: number;
+    readingFinished?: boolean;
+    lastReadAtMs?: number;
+    totalReadingTimeSec?: number;
+    isLiked?: boolean;
+  },
+): Promise<void> {
+  const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
+  if (updates.readingChapterIndex !== undefined) {
+    payload.readingChapterIndex = Math.max(0, Math.floor(updates.readingChapterIndex));
+  }
+  if (updates.readingBlockIndex !== undefined) {
+    payload.readingBlockIndex = Math.max(0, Math.floor(updates.readingBlockIndex));
+  }
+  if (updates.readingProgressPercent !== undefined) {
+    payload.readingProgressPercent = Math.max(0, Math.min(100, Math.round(updates.readingProgressPercent)));
+  }
+  if (updates.readingFinished !== undefined) {
+    payload.readingFinished = Boolean(updates.readingFinished);
+  }
+  if (updates.lastReadAtMs !== undefined) {
+    payload.lastReadAtMs = Math.max(0, Math.floor(updates.lastReadAtMs));
+  }
+  if (updates.totalReadingTimeSec !== undefined) {
+    payload.totalReadingTimeSec = Math.max(0, Math.floor(updates.totalReadingTimeSec));
+  }
+  if (updates.isLiked !== undefined) {
+    payload.isLiked = Boolean(updates.isLiked);
+  }
+
+  try {
+    await updateDoc(doc(db, 'books', bookId), payload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `books/${bookId}`);
+  }
+}
+
 export async function listBookChapters(uid: string, bookId: string): Promise<BookChapterRecord[]> {
   try {
     const q = query(
@@ -491,6 +564,90 @@ export async function deleteBookmark(bookId: string, bookmarkId: string): Promis
   }
 }
 
+export async function listBookAnnotations(
+  uid: string,
+  bookId: string,
+): Promise<ReadingAnnotationRecord[]> {
+  try {
+    const q = query(
+      collection(db, 'books', bookId, 'annotations'),
+      where('ownerId', '==', uid),
+      limit(200),
+    );
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<ReadingAnnotationRecord, 'id'>) }))
+      .sort((a, b) => {
+        if (a.chapterIndex !== b.chapterIndex) return a.chapterIndex - b.chapterIndex;
+        if (a.blockIndex !== b.blockIndex) return a.blockIndex - b.blockIndex;
+        return a.startOffset - b.startOffset;
+      });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, `books/${bookId}/annotations`);
+  }
+}
+
+export async function createReadingAnnotation(params: {
+  ownerId: string;
+  bookId: string;
+  chapterId: string;
+  chapterIndex: number;
+  chapterTitle: string;
+  blockIndex: number;
+  startOffset: number;
+  endOffset: number;
+  type: AnnotationType;
+  color: HighlightColor;
+  selectedText: string;
+  note: string;
+}): Promise<string> {
+  const annotationId = makeSafeId('ann');
+  try {
+    await setDoc(doc(db, 'books', params.bookId, 'annotations', annotationId), {
+      ownerId: params.ownerId,
+      bookId: params.bookId,
+      chapterId: params.chapterId,
+      chapterIndex: Math.max(0, Math.floor(params.chapterIndex)),
+      chapterTitle: clampString(params.chapterTitle, 200),
+      blockIndex: Math.max(0, Math.floor(params.blockIndex)),
+      startOffset: Math.max(0, Math.floor(params.startOffset)),
+      endOffset: Math.max(0, Math.floor(params.endOffset)),
+      type: params.type,
+      color: params.color,
+      selectedText: clampString(params.selectedText, 1000),
+      note: clampString(params.note, 1200),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return annotationId;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `books/${params.bookId}/annotations/${annotationId}`);
+  }
+}
+
+export async function updateReadingAnnotation(
+  bookId: string,
+  annotationId: string,
+  updates: { color?: HighlightColor; note?: string },
+): Promise<void> {
+  const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
+  if (updates.color !== undefined) payload.color = updates.color;
+  if (updates.note !== undefined) payload.note = clampString(updates.note, 1200);
+  try {
+    await updateDoc(doc(db, 'books', bookId, 'annotations', annotationId), payload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `books/${bookId}/annotations/${annotationId}`);
+  }
+}
+
+export async function deleteReadingAnnotation(bookId: string, annotationId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'books', bookId, 'annotations', annotationId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `books/${bookId}/annotations/${annotationId}`);
+  }
+}
+
 export async function createAudioJob(params: {
   ownerId: string;
   bookId: string;
@@ -565,13 +722,98 @@ export async function listUserAudioJobs(uid: string): Promise<AudioJobRecord[]> 
   }
 }
 
-export async function deleteBookCompletely(uid: string, bookId: string): Promise<void> {
+export async function deleteBookAudioOnly(uid: string, bookId: string): Promise<void> {
+  try {
+    const chaptersSnap = await getDocs(
+      query(collection(db, 'books', bookId, 'chapters'), where('ownerId', '==', uid), limit(100)),
+    );
+    const jobsSnap = await getDocs(
+      query(collection(db, 'audioJobs'), where('ownerId', '==', uid), where('bookId', '==', bookId), limit(50)),
+    );
+
+    const batch = writeBatch(db);
+    chaptersSnap.docs.forEach((d) => {
+      batch.update(d.ref, {
+        audioStatus: 'none',
+        audioReady: false,
+        audioSizeBytes: 0,
+        actualDurationSec: 0,
+        errorMessage: '',
+        updatedAt: serverTimestamp(),
+      });
+    });
+    jobsSnap.docs.forEach((d) => batch.delete(d.ref));
+    batch.update(doc(db, 'books', bookId), {
+      audioStatus: 'none',
+      actualDurationSec: 0,
+      currentChapterIndex: 0,
+      currentPositionSec: 0,
+      progressPercent: 0,
+      isFinished: false,
+      lastPlayedAtMs: 0,
+      errorMessage: '',
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+
+    await Promise.all([
+      deleteBookServerAudio(bookId),
+      removeCachedBookAudio(bookId),
+    ]);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `books/${bookId}`);
+  }
+}
+
+export async function deleteBookReadingContentOnly(
+  uid: string,
+  bookId: string,
+  originalFileId?: string,
+  originalFileExt?: string,
+): Promise<void> {
+  try {
+    const annotationsSnap = await getDocs(
+      query(collection(db, 'books', bookId, 'annotations'), where('ownerId', '==', uid), limit(200)),
+    );
+    const batch = writeBatch(db);
+    annotationsSnap.docs.forEach((d) => batch.delete(d.ref));
+    batch.update(doc(db, 'books', bookId), {
+      hasReadingContent: false,
+      readingStatus: 'none',
+      readingChapterIndex: 0,
+      readingBlockIndex: 0,
+      readingProgressPercent: 0,
+      readingFinished: false,
+      lastReadAtMs: 0,
+      hasOriginalFile: false,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+
+    await removeCachedBookBlocks(bookId);
+    if (originalFileId && originalFileExt) {
+      await deleteOriginalDocumentFile(originalFileId, originalFileExt);
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `books/${bookId}`);
+  }
+}
+
+export async function deleteBookCompletely(
+  uid: string,
+  bookId: string,
+  originalFileId?: string,
+  originalFileExt?: string,
+): Promise<void> {
   try {
     const chaptersSnap = await getDocs(
       query(collection(db, 'books', bookId, 'chapters'), where('ownerId', '==', uid), limit(100)),
     );
     const bookmarksSnap = await getDocs(
       query(collection(db, 'books', bookId, 'bookmarks'), where('ownerId', '==', uid), limit(100)),
+    );
+    const annotationsSnap = await getDocs(
+      query(collection(db, 'books', bookId, 'annotations'), where('ownerId', '==', uid), limit(200)),
     );
     const jobsSnap = await getDocs(
       query(collection(db, 'audioJobs'), where('ownerId', '==', uid), where('bookId', '==', bookId), limit(50)),
@@ -580,14 +822,20 @@ export async function deleteBookCompletely(uid: string, bookId: string): Promise
     const batch = writeBatch(db);
     chaptersSnap.docs.forEach((d) => batch.delete(d.ref));
     bookmarksSnap.docs.forEach((d) => batch.delete(d.ref));
+    annotationsSnap.docs.forEach((d) => batch.delete(d.ref));
     jobsSnap.docs.forEach((d) => batch.delete(d.ref));
     batch.delete(doc(db, 'books', bookId));
     await batch.commit();
 
-    await Promise.all([
+    const cleanup: Promise<unknown>[] = [
       deleteBookServerAudio(bookId),
       removeCachedBookAudio(bookId),
-    ]);
+      removeCachedBookBlocks(bookId),
+    ];
+    if (originalFileId && originalFileExt) {
+      cleanup.push(deleteOriginalDocumentFile(originalFileId, originalFileExt));
+    }
+    await Promise.all(cleanup);
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `books/${bookId}`);
   }

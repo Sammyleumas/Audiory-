@@ -15,7 +15,7 @@ import {
 import { extractDocument, type SupportedFormat } from './extract/documentExtractor.ts';
 import { identifyBookMetadata } from './extract/metadataAi.ts';
 import { chunkTextForNarration } from './tts/chunker.ts';
-import { concatWavBuffers } from './tts/wavUtils.ts';
+import { concatWavBuffers, concatWavBuffersWithOffsets } from './tts/wavUtils.ts';
 import { defaultVoiceProvider, type VoiceId } from './tts/provider.ts';
 import {
   saveChapterAudio,
@@ -29,6 +29,11 @@ import {
   listUserAmbienceSounds,
   getAmbienceSoundFile,
   deleteAmbienceSound,
+  saveChapterAlignment,
+  getChapterAlignment,
+  saveOriginalDocument,
+  getOriginalDocumentFilePath,
+  deleteOriginalDocument,
 } from './storage/audioStore.ts';
 import { getDataRoot, isEphemeralRuntime } from './storage/dataRoot.ts';
 import { isGeminiConfigured } from './gemini.ts';
@@ -230,7 +235,25 @@ app.post(
         return;
       }
 
+      const uid = req.user!.uid;
       const extraction = await extractDocument(file.buffer, file.originalname, format);
+
+      // Preserve the original uploaded file privately under the owner's namespace
+      const originalFileId = `doc_${crypto.randomBytes(8).toString('hex')}`;
+      await saveOriginalDocument(uid, originalFileId, format, file.buffer).catch(() => undefined);
+
+      // Save EPUB embedded cover image if present
+      let embeddedCoverUrl = '';
+      if (extraction.embeddedCover) {
+        try {
+          const coverId = `cov_${crypto.randomBytes(8).toString('hex')}`;
+          await saveCoverImage(uid, coverId, extraction.embeddedCover.ext, extraction.embeddedCover.buffer);
+          const { expires, sig } = signAudioToken(uid, 'cover', coverId, 365 * 24 * 3600);
+          embeddedCoverUrl = `/api/covers/${encodeURIComponent(coverId)}?uid=${encodeURIComponent(uid)}&ext=${extraction.embeddedCover.ext}&expires=${expires}&sig=${sig}`;
+        } catch {
+          embeddedCoverUrl = '';
+        }
+      }
 
       if (extraction.isScannedLikely) {
         res.json({
@@ -238,6 +261,9 @@ app.post(
           fileType: format,
           originalFilename: file.originalname,
           fileSizeBytes: file.size,
+          originalFileId,
+          originalFileExt: format,
+          embeddedCoverUrl,
           title: extraction.rawTitle,
           author: extraction.rawAuthor,
           category: 'General',
@@ -246,6 +272,7 @@ app.post(
           chapters: [],
           hasChapters: false,
           totalWordCount: 0,
+          totalPages: extraction.totalPages,
           estimatedDurationSec: 0,
           isScannedLikely: true,
           warning: extraction.warning,
@@ -272,6 +299,9 @@ app.post(
         fileType: format,
         originalFilename: file.originalname,
         fileSizeBytes: file.size,
+        originalFileId,
+        originalFileExt: format,
+        embeddedCoverUrl,
         title: identified.title,
         author: identified.author,
         category: identified.category,
@@ -280,6 +310,7 @@ app.post(
         chapters: extraction.chapters,
         hasChapters: extraction.hasChapters,
         totalWordCount: extraction.totalWordCount,
+        totalPages: extraction.totalPages,
         estimatedDurationSec: extraction.estimatedDurationSec,
         isScannedLikely: false,
         warning: extraction.warning,
@@ -418,8 +449,23 @@ app.post('/api/tts/synthesize-chapter', requireAuth, requireActiveAccess, async 
       wavParts.push(wav);
     }
 
-    const { wav: assembledWav, durationSec } = concatWavBuffers(wavParts, 280);
+    const { wav: assembledWav, durationSec, offsets } = concatWavBuffersWithOffsets(wavParts, 280);
     const { sizeBytes } = await saveChapterAudio(uid, bookId, chapterId, assembledWav);
+
+    // Save real PCM-measured segment-level alignment data for synchronized Read & Listen
+    await saveChapterAlignment(uid, bookId, chapterId, {
+      version: 1,
+      granularity: 'segment',
+      durationSec,
+      generatedAtMs: Date.now(),
+      segments: offsets.map((off, idx) => ({
+        index: idx,
+        startSec: off.startSec,
+        endSec: off.endSec,
+        text: boundedChunks[idx] || '',
+      })),
+    }).catch(() => undefined);
+
     const { expires, sig } = signAudioToken(uid, bookId, chapterId, 3600);
     const signedUrl = `/api/audio/${encodeURIComponent(bookId)}/${encodeURIComponent(chapterId)}?uid=${encodeURIComponent(uid)}&expires=${expires}&sig=${sig}`;
 
@@ -432,6 +478,7 @@ app.post('/api/tts/synthesize-chapter', requireAuth, requireActiveAccess, async 
       wasTruncated,
       durationSec,
       sizeBytes,
+      hasAlignment: true,
       audioUrl: signedUrl,
     });
   } catch (err) {
@@ -946,4 +993,96 @@ app.delete('/api/audio/ambience/:ambienceId', requireAuth, async (req: AuthedReq
   res.json({ ok: true });
 });
 
+// ---------- Real Segment-Level Audio Alignment Endpoint ----------
+app.get('/api/audio/alignment/:bookId/:chapterId', requireAuth, async (req: AuthedRequest, res) => {
+  const uid = req.user!.uid;
+  const { bookId, chapterId } = req.params;
+  if (!isValidResourceId(bookId) || !isValidResourceId(chapterId)) {
+    res.status(400).json({ error: 'Invalid book or chapter identifier.' });
+    return;
+  }
+  const alignment = await getChapterAlignment(uid, bookId, chapterId);
+  if (!alignment) {
+    res.json({ available: false });
+    return;
+  }
+  res.json({ available: true, ...alignment });
+});
+
+// ---------- Original Uploaded Document Signed Access & Independent Cleanup ----------
+const signOriginalSchema = z.object({
+  fileId: z.string().min(1).max(128),
+  ext: z.enum(['pdf', 'docx', 'epub', 'txt']),
+});
+
+app.post('/api/books/original/sign-url', requireAuth, (req: AuthedRequest, res) => {
+  const uid = req.user!.uid;
+  const parsed = signOriginalSchema.safeParse(req.body);
+  if (!parsed.success || !isValidResourceId(parsed.data.fileId)) {
+    res.status(400).json({ error: 'Invalid original document request.' });
+    return;
+  }
+  const filePath = getOriginalDocumentFilePath(uid, parsed.data.fileId, parsed.data.ext);
+  if (!filePath) {
+    res.status(404).json({ error: 'Original document file is not available on this server.' });
+    return;
+  }
+  const { expires, sig } = signAudioToken(uid, 'orig', parsed.data.fileId, 3600);
+  const url = `/api/books/original/${encodeURIComponent(parsed.data.fileId)}?uid=${encodeURIComponent(uid)}&ext=${parsed.data.ext}&expires=${expires}&sig=${sig}`;
+  res.json({ url, expires });
+});
+
+app.get('/api/books/original/:fileId', (req, res) => {
+  const { fileId } = req.params;
+  const uid = typeof req.query.uid === 'string' ? req.query.uid : '';
+  const ext = typeof req.query.ext === 'string' ? req.query.ext : '';
+  const expires = typeof req.query.expires === 'string' ? req.query.expires : '';
+  const sig = typeof req.query.sig === 'string' ? req.query.sig : '';
+  const download = req.query.download === '1';
+
+  if (
+    !isValidResourceId(uid) ||
+    !isValidResourceId(fileId) ||
+    !['pdf', 'docx', 'epub', 'txt'].includes(ext)
+  ) {
+    res.status(400).json({ error: 'Invalid original document request.' });
+    return;
+  }
+  if (!verifyAudioToken(uid, 'orig', fileId, expires, sig)) {
+    res.status(403).json({ error: 'Document link unauthorized or expired.' });
+    return;
+  }
+  const filePath = getOriginalDocumentFilePath(uid, fileId, ext);
+  if (!filePath) {
+    res.status(404).json({ error: 'Original document not found.' });
+    return;
+  }
+
+  const mimeMap: Record<string, string> = {
+    pdf: 'application/pdf',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    epub: 'application/epub+zip',
+    txt: 'text/plain; charset=utf-8',
+  };
+  res.setHeader('Content-Type', mimeMap[ext] || 'application/octet-stream');
+  res.setHeader('Cache-Control', 'private, max-age=1800');
+  if (download) {
+    res.setHeader('Content-Disposition', `attachment; filename="audiory-original-${fileId}.${ext}"`);
+  }
+  fs.createReadStream(filePath).pipe(res);
+});
+
+app.delete('/api/books/original/:fileId', requireAuth, async (req: AuthedRequest, res) => {
+  const uid = req.user!.uid;
+  const { fileId } = req.params;
+  const ext = typeof req.query.ext === 'string' ? req.query.ext : '';
+  if (!isValidResourceId(fileId) || !['pdf', 'docx', 'epub', 'txt'].includes(ext)) {
+    res.status(400).json({ error: 'Invalid document identifier.' });
+    return;
+  }
+  await deleteOriginalDocument(uid, fileId, ext);
+  res.json({ ok: true });
+});
+
 export default app;
+

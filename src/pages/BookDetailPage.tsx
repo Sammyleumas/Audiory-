@@ -19,13 +19,24 @@ import {
   Loader2,
   CheckCircle2,
   ImagePlus,
+  FileDown,
+  Highlighter,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useSubscription } from '../contexts/SubscriptionContext';
 import { BookCover } from '../components/BookCover';
-import { ApiError, downloadFullAudiobook, signChapterAudioUrl, uploadCoverImage } from '../services/api';
+import { ChapterListSkeleton } from '../components/PageSkeleton';
+import {
+  ApiError,
+  downloadFullAudiobook,
+  signChapterAudioUrl,
+  signOriginalDocumentUrl,
+  uploadCoverImage,
+} from '../services/api';
 import {
   deleteBookmark,
+  deleteReadingAnnotation,
+  listBookAnnotations,
   listBookBookmarks,
   updateBookmarkNote,
 } from '../services/libraryService';
@@ -34,6 +45,7 @@ import {
   getCachedChapterIdsForBook,
   removeCachedBookAudio,
 } from '../services/offlineStore';
+import { estimateReadingTimeSec, formatReadingTimeCompact } from '../services/readingContentService';
 import {
   AMBIENCE_LABELS,
   COVER_PRESETS,
@@ -43,6 +55,7 @@ import {
   type BookChapterRecord,
   type BookmarkRecord,
   type BookRecord,
+  type ReadingAnnotationRecord,
 } from '../types/audiory';
 
 interface BookDetailPageProps {
@@ -50,6 +63,7 @@ interface BookDetailPageProps {
   chapters: BookChapterRecord[];
   loadingChapters: boolean;
   onBack: () => void;
+  onRead: (chapterIndex?: number, blockIndex?: number) => void;
   onListen: (chapterIndex?: number, positionSec?: number) => void;
   onOpenGenerate: () => void;
   onToggleLike: () => void;
@@ -61,6 +75,8 @@ interface BookDetailPageProps {
     coverUrl: string;
   }) => Promise<void>;
   onRenameChapter: (chapterId: string, title: string) => Promise<void>;
+  onDeleteAudioOnly: () => Promise<void>;
+  onDeleteReadingOnly: () => Promise<void>;
   onDelete: () => void;
 }
 
@@ -69,11 +85,14 @@ export const BookDetailPage: React.FC<BookDetailPageProps> = ({
   chapters,
   loadingChapters,
   onBack,
+  onRead,
   onListen,
   onOpenGenerate,
   onToggleLike,
   onSaveMeta,
   onRenameChapter,
+  onDeleteAudioOnly,
+  onDeleteReadingOnly,
   onDelete,
 }) => {
   const { user } = useAuth();
@@ -91,7 +110,8 @@ export const BookDetailPage: React.FC<BookDetailPageProps> = ({
   const [savingMeta, setSavingMeta] = useState(false);
   const [editingChId, setEditingChId] = useState<string | null>(null);
   const [editingChTitle, setEditingChTitle] = useState('');
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmDeleteMode, setConfirmDeleteMode] = useState<null | 'choose' | 'audio' | 'reading' | 'book'>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   // Offline download state
   const [cachedIds, setCachedIds] = useState<Set<string>>(new Set());
@@ -99,12 +119,18 @@ export const BookDetailPage: React.FC<BookDetailPageProps> = ({
   const [offlineProgress, setOfflineProgress] = useState<{ done: number; total: number; label: string } | null>(null);
   const [offlineNotice, setOfflineNotice] = useState('');
   const [downloadingFull, setDownloadingFull] = useState(false);
+  const [downloadingOriginal, setDownloadingOriginal] = useState(false);
 
-  // Bookmarks state
+  // Bookmarks & reading annotations state
   const [bookmarks, setBookmarks] = useState<BookmarkRecord[]>([]);
+  const [annotations, setAnnotations] = useState<ReadingAnnotationRecord[]>([]);
   const [editingBmId, setEditingBmId] = useState<string | null>(null);
   const [editingBmNote, setEditingBmNote] = useState('');
 
+  const hasReadingContent =
+    book.hasReadingContent !== false &&
+    book.readingStatus !== 'none' &&
+    chapters.some((c) => Boolean(c.contentText && c.contentText.trim()));
   const isAudioReady = book.audioStatus === 'ready' && chapters.some((c) => c.audioReady);
   const readyChapters = chapters.filter((c) => c.audioReady);
   const readyChaptersCount = readyChapters.length;
@@ -121,14 +147,23 @@ export const BookDetailPage: React.FC<BookDetailPageProps> = ({
   useEffect(() => {
     if (!user) return;
     listBookBookmarks(user.uid, book.id).then(setBookmarks).catch(() => undefined);
+    listBookAnnotations(user.uid, book.id).then(setAnnotations).catch(() => undefined);
   }, [user, book.id]);
+
+  const readingStatusLabel = !hasReadingContent
+    ? 'Reading text removed'
+    : book.readingFinished
+    ? 'Finished reading'
+    : (book.readingProgressPercent || 0) > 0
+    ? `Reading (${Math.round(book.readingProgressPercent || 0)}%)`
+    : 'Ready to read';
 
   const listeningStatus = !isAudioReady
     ? book.audioStatus === 'error'
       ? 'Needs retry'
       : 'Not narrated yet'
     : book.isFinished
-    ? 'Finished'
+    ? 'Finished listening'
     : book.progressPercent > 0 || book.currentPositionSec > 5
     ? `Listening (${Math.round(book.progressPercent || 0)}%)`
     : 'Ready to listen';
@@ -256,6 +291,36 @@ export const BookDetailPage: React.FC<BookDetailPageProps> = ({
     setBookmarks((prev) => prev.filter((b) => b.id !== bmId));
   };
 
+  const handleDeleteAnnotation = async (annId: string) => {
+    await deleteReadingAnnotation(book.id, annId);
+    setAnnotations((prev) => prev.filter((a) => a.id !== annId));
+  };
+
+  const handleDownloadOriginal = async () => {
+    if (!book.originalFileId || !book.originalFileExt) return;
+    setDownloadingOriginal(true);
+    setOfflineNotice('');
+    try {
+      const url = await signOriginalDocumentUrl(
+        book.originalFileId,
+        book.originalFileExt,
+        book.originalFilename,
+      );
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = book.originalFilename || `${book.title}.${book.originalFileExt}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } catch (err) {
+      setOfflineNotice(
+        err instanceof Error ? err.message : 'Original file download is currently unavailable.',
+      );
+    } finally {
+      setDownloadingOriginal(false);
+    }
+  };
+
   const desc = book.description || 'No description added yet. You can edit this book’s details anytime.';
   const isLongDesc = desc.length > 180;
 
@@ -378,7 +443,19 @@ export const BookDetailPage: React.FC<BookDetailPageProps> = ({
             <div className="flex justify-between gap-4">
               <dt className="text-[#6F675E] dark:text-[#A89F95] shrink-0">Chapters</dt>
               <dd className="text-[#1E1B18] dark:text-[#F5F0EA] font-medium text-right tabular-nums">
-                {book.hasChapters ? `${chapters.length || book.chapterCount} detected` : 'Single continuous audiobook'}
+                {book.hasChapters ? `${chapters.length || book.chapterCount} detected` : 'Continuous book'}
+                {book.totalPages ? ` · ${book.totalPages} pages` : ''}
+              </dd>
+            </div>
+            <div className="flex justify-between gap-4">
+              <dt className="text-[#6F675E] dark:text-[#A89F95] shrink-0">Reading status</dt>
+              <dd className="text-[#1E1B18] dark:text-[#F5F0EA] font-medium text-right tabular-nums">
+                {readingStatusLabel}
+                {book.totalReadingTimeSec
+                  ? ` · ${formatReadingTimeCompact(book.totalReadingTimeSec)} read`
+                  : book.totalWordCount
+                  ? ` · ~${formatReadingTimeCompact(estimateReadingTimeSec(book.totalWordCount))} est.`
+                  : ''}
               </dd>
             </div>
             <div className="flex justify-between gap-4">
@@ -412,25 +489,38 @@ export const BookDetailPage: React.FC<BookDetailPageProps> = ({
             </div>
           )}
 
-          {/* Primary Action Button — LISTEN when ready! */}
+          {/* Dual Primary Actions: READ & LISTEN side-by-side */}
           <div className="mt-8 max-w-xl mx-auto space-y-3">
-            {isAudioReady ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <button
-                onClick={() => onListen(book.currentChapterIndex || 0)}
-                className="w-full py-4 rounded-2xl bg-[#DC624C] hover:bg-[#C8503B] text-white text-base font-semibold inline-flex items-center justify-center gap-2.5 shadow-[0_12px_28px_-10px_rgba(220,98,76,0.55)] transition-all active:scale-[0.99] cursor-pointer"
+                onClick={() => onRead(book.readingChapterIndex || 0, book.readingBlockIndex || 0)}
+                disabled={!hasReadingContent && !loadingChapters}
+                className="w-full py-4 rounded-2xl bg-[#DC624C] hover:bg-[#C8503B] text-white text-base font-semibold inline-flex items-center justify-center gap-2.5 shadow-[0_12px_28px_-10px_rgba(220,98,76,0.55)] transition-all active:scale-[0.99] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
               >
-                <Headphones className="w-5 h-5" />
-                Listen
+                <BookOpen className="w-5 h-5" />
+                {book.readingProgressPercent && book.readingProgressPercent > 0 && !book.readingFinished
+                  ? 'Continue Reading'
+                  : 'Read'}
               </button>
-            ) : (
-              <button
-                onClick={onOpenGenerate}
-                className="w-full py-4 rounded-2xl bg-[#DC624C] hover:bg-[#C8503B] text-white text-base font-semibold inline-flex items-center justify-center gap-2.5 shadow-[0_12px_28px_-10px_rgba(220,98,76,0.55)] transition-all active:scale-[0.99] cursor-pointer"
-              >
-                <Wand2 className="w-5 h-5" />
-                {book.audioStatus === 'error' ? 'Retry Audio Generation' : 'Create Audiobook'}
-              </button>
-            )}
+
+              {isAudioReady ? (
+                <button
+                  onClick={() => onListen(book.currentChapterIndex || 0)}
+                  className="w-full py-4 rounded-2xl bg-[#1E1B18] dark:bg-[#F5F0EA] text-white dark:text-[#141210] text-base font-semibold inline-flex items-center justify-center gap-2.5 hover:opacity-90 transition-all active:scale-[0.99] cursor-pointer"
+                >
+                  <Headphones className="w-5 h-5" />
+                  {book.progressPercent > 0 && !book.isFinished ? 'Continue Listening' : 'Listen'}
+                </button>
+              ) : (
+                <button
+                  onClick={onOpenGenerate}
+                  className="w-full py-4 rounded-2xl bg-[#F5EFE7] dark:bg-[#28231E] text-[#1E1B18] dark:text-[#F5F0EA] text-base font-semibold inline-flex items-center justify-center gap-2.5 hover:bg-[#EFE7DC] dark:hover:bg-[#322C26] transition-all cursor-pointer"
+                >
+                  <Wand2 className="w-5 h-5 text-[#DC624C]" />
+                  {book.audioStatus === 'error' ? 'Retry Audio' : 'Generate Audio'}
+                </button>
+              )}
+            </div>
 
             {/* Offline Save & Full Download Secondary Row */}
             {isAudioReady && (
@@ -487,13 +577,23 @@ export const BookDetailPage: React.FC<BookDetailPageProps> = ({
                   Voice & mode settings
                 </button>
               )}
+              {book.hasOriginalFile && book.originalFileId && book.originalFileExt && (
+                <button
+                  onClick={handleDownloadOriginal}
+                  disabled={downloadingOriginal}
+                  className="hover:text-[#1E1B18] dark:hover:text-[#F5F0EA] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  <FileDown className="w-3.5 h-3.5" />
+                  {downloadingOriginal ? 'Preparing file…' : `Original ${book.originalFileExt.toUpperCase()}`}
+                </button>
+              )}
               <button onClick={() => setEditingMeta(!editingMeta)} className="hover:text-[#1E1B18] dark:hover:text-[#F5F0EA] inline-flex items-center gap-1.5 cursor-pointer">
                 <Edit3 className="w-3.5 h-3.5" />
                 Edit details
               </button>
-              <button onClick={() => setConfirmDelete(true)} className="hover:text-[#B43726] inline-flex items-center gap-1.5 cursor-pointer">
+              <button onClick={() => setConfirmDeleteMode('choose')} className="hover:text-[#B43726] inline-flex items-center gap-1.5 cursor-pointer">
                 <Trash2 className="w-3.5 h-3.5" />
-                Delete book
+                Remove / Delete
               </button>
             </div>
           </div>
@@ -610,26 +710,89 @@ export const BookDetailPage: React.FC<BookDetailPageProps> = ({
             </div>
           )}
 
-          {/* Delete confirmation inline */}
-          {confirmDelete && (
+          {/* Independent Deletion Options inline */}
+          {confirmDeleteMode && (
             <div className="mt-6 max-w-xl mx-auto p-5 rounded-3xl bg-[#FBE9E5] dark:bg-[#3A221E] text-center space-y-3">
-              <p className="text-sm font-medium text-[#7D291C] dark:text-[#F8B7AB]">
-                Delete "{book.title}" from your cloud library and remove all its generated audio? This cannot be undone.
-              </p>
-              <div className="flex justify-center gap-3">
-                <button
-                  onClick={() => setConfirmDelete(false)}
-                  className="px-4 py-2 rounded-xl bg-white dark:bg-[#24201C] text-xs font-semibold cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={onDelete}
-                  className="px-5 py-2 rounded-xl bg-[#B43726] text-white text-xs font-semibold cursor-pointer"
-                >
-                  Yes, delete book
-                </button>
-              </div>
+              {confirmDeleteMode === 'choose' && (
+                <>
+                  <p className="text-sm font-medium text-[#7D291C] dark:text-[#F8B7AB]">
+                    What would you like to remove from “{book.title}”?
+                  </p>
+                  <div className="flex flex-wrap justify-center gap-2.5 pt-1">
+                    {isAudioReady && (
+                      <button
+                        onClick={() => setConfirmDeleteMode('audio')}
+                        className="px-4 py-2 rounded-xl bg-white dark:bg-[#24201C] text-xs font-semibold text-[#1E1B18] dark:text-[#F5F0EA] cursor-pointer"
+                      >
+                        Delete audiobook only
+                      </button>
+                    )}
+                    {hasReadingContent && (
+                      <button
+                        onClick={() => setConfirmDeleteMode('reading')}
+                        className="px-4 py-2 rounded-xl bg-white dark:bg-[#24201C] text-xs font-semibold text-[#1E1B18] dark:text-[#F5F0EA] cursor-pointer"
+                      >
+                        Delete reading content only
+                      </button>
+                    )}
+                    <button
+                      onClick={() => setConfirmDeleteMode('book')}
+                      className="px-4 py-2 rounded-xl bg-[#B43726] text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Delete entire book
+                    </button>
+                    <button
+                      onClick={() => setConfirmDeleteMode(null)}
+                      className="px-4 py-2 rounded-xl text-xs font-medium text-[#7D291C] dark:text-[#F8B7AB] cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </>
+              )}
+
+              {confirmDeleteMode !== 'choose' && (
+                <>
+                  <p className="text-sm font-medium text-[#7D291C] dark:text-[#F8B7AB]">
+                    {confirmDeleteMode === 'audio' &&
+                      'Remove all generated audio and listening progress for this book? Your reading text, highlights, and notes stay intact.'}
+                    {confirmDeleteMode === 'reading' &&
+                      'Remove reading annotations, reading progress, and the preserved original file? Your generated audiobook stays playable.'}
+                    {confirmDeleteMode === 'book' &&
+                      `Delete “${book.title}” completely along with its reading content, annotations, original file, and generated audio? This cannot be undone.`}
+                  </p>
+                  <div className="flex justify-center gap-3">
+                    <button
+                      disabled={deleteBusy}
+                      onClick={() => setConfirmDeleteMode(null)}
+                      className="px-4 py-2 rounded-xl bg-white dark:bg-[#24201C] text-xs font-semibold cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      disabled={deleteBusy}
+                      onClick={async () => {
+                        setDeleteBusy(true);
+                        try {
+                          if (confirmDeleteMode === 'audio') {
+                            await onDeleteAudioOnly();
+                          } else if (confirmDeleteMode === 'reading') {
+                            await onDeleteReadingOnly();
+                          } else {
+                            onDelete();
+                          }
+                          setConfirmDeleteMode(null);
+                        } finally {
+                          setDeleteBusy(false);
+                        }
+                      }}
+                      className="px-5 py-2 rounded-xl bg-[#B43726] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                    >
+                      {deleteBusy ? 'Removing…' : 'Confirm delete'}
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
           )}
         </div>
@@ -710,6 +873,61 @@ export const BookDetailPage: React.FC<BookDetailPageProps> = ({
         </section>
       )}
 
+      {/* Reading Highlights & Notes Section */}
+      {annotations.length > 0 && (
+        <section className="mt-8 space-y-3">
+          <div className="flex items-center justify-between px-1">
+            <h2 className="font-display text-xl font-semibold text-[#1E1B18] dark:text-[#F5F0EA] inline-flex items-center gap-2">
+              <Highlighter className="w-4 h-4 text-[#DC624C]" />
+              Highlights & Notes
+            </h2>
+            <span className="text-xs text-[#6F675E] dark:text-[#A89F95] tabular-nums">
+              {annotations.length} saved
+            </span>
+          </div>
+
+          <div className="bg-white dark:bg-[#1E1B18] rounded-3xl divide-y divide-[#EFE7DC] dark:divide-[#2A2520] overflow-hidden shadow-[0_8px_24px_-16px_rgba(30,27,24,0.12)]">
+            {annotations.slice(0, 8).map((ann) => (
+              <div key={ann.id} className="px-5 py-3.5 flex items-start justify-between gap-3">
+                <button
+                  onClick={() => onRead(ann.chapterIndex, ann.blockIndex)}
+                  className="flex-1 min-w-0 text-left cursor-pointer space-y-1"
+                >
+                  <p className="text-[11px] font-medium text-[#DC624C] dark:text-[#F07F68]">
+                    {ann.chapterTitle} · {ann.type}
+                  </p>
+                  {ann.selectedText && (
+                    <p className="text-sm text-[#1E1B18] dark:text-[#F5F0EA] italic line-clamp-2">
+                      “{ann.selectedText}”
+                    </p>
+                  )}
+                  {ann.note && (
+                    <p className="text-xs text-[#6F675E] dark:text-[#A89F95] line-clamp-2">
+                      {ann.note}
+                    </p>
+                  )}
+                </button>
+                <button
+                  onClick={() => handleDeleteAnnotation(ann.id)}
+                  aria-label="Delete annotation"
+                  className="w-9 h-9 rounded-full flex items-center justify-center text-[#8E857B] hover:text-[#B43726] shrink-0 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))}
+            {annotations.length > 8 && (
+              <button
+                onClick={() => onRead(book.readingChapterIndex || 0, book.readingBlockIndex || 0)}
+                className="w-full py-3 text-xs font-semibold text-[#DC624C] hover:bg-[#FAF6F1] dark:hover:bg-[#26211C] cursor-pointer"
+              >
+                Open reader to view all {annotations.length} annotations
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+
       {/* Chapters Section */}
       <section className="mt-8 space-y-3">
         <div className="flex items-center justify-between px-1">
@@ -724,7 +942,7 @@ export const BookDetailPage: React.FC<BookDetailPageProps> = ({
         </div>
 
         {loadingChapters ? (
-          <div className="h-28 rounded-3xl bg-white/70 dark:bg-[#1E1B18] animate-pulse" />
+          <ChapterListSkeleton />
         ) : chapters.length === 0 ? (
           <div className="bg-white dark:bg-[#1E1B18] rounded-3xl p-6 text-center text-sm text-[#6F675E] dark:text-[#A89F95]">
             <BookOpen className="w-5 h-5 mx-auto mb-2 opacity-70" />
@@ -794,10 +1012,21 @@ export const BookDetailPage: React.FC<BookDetailPageProps> = ({
                   >
                     <Edit3 className="w-3.5 h-3.5" />
                   </button>
+                  {hasReadingContent && (
+                    <button
+                      onClick={() => onRead(ch.index, 0)}
+                      aria-label={`Read ${ch.title}`}
+                      title="Read chapter"
+                      className="w-9 h-9 rounded-full flex items-center justify-center text-[#6F675E] dark:text-[#A89F95] hover:bg-[#FAF6F1] dark:hover:bg-[#2A2520] hover:text-[#DC624C] cursor-pointer"
+                    >
+                      <BookOpen className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                   {ch.audioReady && (
                     <button
                       onClick={() => onListen(ch.index)}
                       aria-label={`Play ${ch.title}`}
+                      title="Listen to chapter"
                       className="w-9 h-9 rounded-full bg-[#FBE9E5] dark:bg-[#35221E] text-[#DC624C] dark:text-[#F07F68] flex items-center justify-center hover:scale-105 transition-transform cursor-pointer"
                     >
                       <Play className="w-3.5 h-3.5 fill-current ml-0.5" />

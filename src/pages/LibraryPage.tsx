@@ -12,9 +12,11 @@ import {
   BookOpen,
 } from 'lucide-react';
 import { BookCover } from '../components/BookCover';
+import { LibraryRowsSkeleton } from '../components/PageSkeleton';
+import { ScrollReveal } from '../components/ScrollReveal';
 import { formatDurationHuman, type BookRecord } from '../types/audiory';
 
-type LibraryTab = 'listening' | 'liked' | 'finished';
+type LibraryTab = 'all' | 'reading' | 'listening' | 'finished' | 'liked';
 type SortOption = 'recent' | 'title' | 'author';
 type FormatFilter = 'all' | 'pdf' | 'docx' | 'epub' | 'txt';
 type ModeFilter = 'all' | 'natural' | 'immersive' | 'unnarrated';
@@ -23,6 +25,7 @@ interface LibraryPageProps {
   books: BookRecord[];
   loading: boolean;
   onOpenBook: (book: BookRecord) => void;
+  onReadBook: (book: BookRecord) => void;
   onListenBook: (book: BookRecord) => void;
   onGenerateBook: (book: BookRecord) => void;
   onToggleLike: (book: BookRecord) => void;
@@ -35,6 +38,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
   books,
   loading,
   onOpenBook,
+  onReadBook,
   onListenBook,
   onGenerateBook,
   onToggleLike,
@@ -42,7 +46,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
   onDeleteBook,
   onGoCreate,
 }) => {
-  const [tab, setTab] = useState<LibraryTab>('listening');
+  const [tab, setTab] = useState<LibraryTab>('all');
   const [search, setSearch] = useState('');
   const [formatFilter, setFormatFilter] = useState<FormatFilter>('all');
   const [modeFilter, setModeFilter] = useState<ModeFilter>('all');
@@ -51,9 +55,13 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
 
   const counts = useMemo(
     () => ({
-      listening: books.filter((b) => !b.isFinished).length,
+      all: books.length,
+      reading: books.filter(
+        (b) => b.hasReadingContent !== false && b.readingStatus !== 'none' && !b.readingFinished,
+      ).length,
+      listening: books.filter((b) => b.audioStatus === 'ready' && !b.isFinished).length,
+      finished: books.filter((b) => b.isFinished || b.readingFinished).length,
       liked: books.filter((b) => b.isLiked).length,
-      finished: books.filter((b) => b.isFinished).length,
     }),
     [books],
   );
@@ -62,9 +70,15 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
     const q = search.trim().toLowerCase();
     return books
       .filter((b) => {
-        if (tab === 'listening' && b.isFinished) return false;
+        if (
+          tab === 'reading' &&
+          !(b.hasReadingContent !== false && b.readingStatus !== 'none' && !b.readingFinished)
+        ) {
+          return false;
+        }
+        if (tab === 'listening' && !(b.audioStatus === 'ready' && !b.isFinished)) return false;
+        if (tab === 'finished' && !(b.isFinished || b.readingFinished)) return false;
         if (tab === 'liked' && !b.isLiked) return false;
-        if (tab === 'finished' && !b.isFinished) return false;
         if (formatFilter !== 'all' && b.fileType !== formatFilter) return false;
         if (modeFilter === 'natural' && b.audioMode !== 'natural') return false;
         if (modeFilter === 'immersive' && b.audioMode !== 'immersive') return false;
@@ -75,7 +89,9 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
       .sort((a, b) => {
         if (sortBy === 'title') return a.title.localeCompare(b.title);
         if (sortBy === 'author') return a.author.localeCompare(b.author);
-        return (b.lastPlayedAtMs || b.createdAt?.toMillis?.() || 0) - (a.lastPlayedAtMs || a.createdAt?.toMillis?.() || 0);
+        const aRecent = Math.max(a.lastReadAtMs || 0, a.lastPlayedAtMs || 0, a.createdAt?.toMillis?.() || 0);
+        const bRecent = Math.max(b.lastReadAtMs || 0, b.lastPlayedAtMs || 0, b.createdAt?.toMillis?.() || 0);
+        return bRecent - aRecent;
       });
   }, [books, tab, search, formatFilter, modeFilter, sortBy]);
 
@@ -85,9 +101,9 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
     if (book.audioStatus === 'generating' || book.audioStatus === 'queued') return 'GENERATING AUDIO';
     if (book.audioStatus === 'error') return 'AUDIO ERROR';
     if (book.audioStatus === 'ready') {
-      return book.audioMode === 'immersive' ? 'IMMERSIVE AUDIOBOOK' : 'NATURAL AUDIOBOOK';
+      return book.audioMode === 'immersive' ? 'READ & IMMERSIVE AUDIO' : 'READ & AUDIOBOOK';
     }
-    return book.fileType.toUpperCase();
+    return `DIGITAL BOOK · ${book.fileType.toUpperCase()}`;
   };
 
   return (
@@ -112,13 +128,15 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
         </button>
       </div>
 
-      {/* Reference-style Tabs: Listening | Liked | Finished */}
+      {/* Tabs: All Books | Reading | Listening | Finished | Liked */}
       <div className="flex items-center gap-6 border-b border-[#E7DFD5] dark:border-[#2A2520] overflow-x-auto">
         {(
           [
-            { id: 'listening', label: 'You are listening', shortLabel: 'Listening', icon: Headphones, count: counts.listening },
-            { id: 'liked', label: 'Liked', shortLabel: 'Liked', icon: Heart, count: counts.liked },
+            { id: 'all', label: 'All Books', shortLabel: 'All', icon: BookOpen, count: counts.all },
+            { id: 'reading', label: 'Reading', shortLabel: 'Reading', icon: BookOpen, count: counts.reading },
+            { id: 'listening', label: 'Listening', shortLabel: 'Listening', icon: Headphones, count: counts.listening },
             { id: 'finished', label: 'Finished', shortLabel: 'Finished', icon: CheckCircle2, count: counts.finished },
+            { id: 'liked', label: 'Liked', shortLabel: 'Liked', icon: Heart, count: counts.liked },
           ] as const
         ).map((item) => {
           const active = tab === item.id;
@@ -199,16 +217,20 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
 
       {/* Book List Rows matching reference screenshot */}
       {loading ? (
-        <div className="space-y-3">
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="h-28 rounded-3xl bg-white/70 dark:bg-[#1E1B18] animate-pulse" />
-          ))}
-        </div>
+        <LibraryRowsSkeleton />
       ) : filtered.length === 0 ? (
         <div className="bg-white dark:bg-[#1E1B18] rounded-3xl p-10 text-center shadow-[0_8px_24px_-16px_rgba(30,27,24,0.12)]">
           <BookOpen className="w-8 h-8 text-[#DC624C] dark:text-[#F07F68] mx-auto mb-3 opacity-80" />
           <h3 className="font-display text-xl font-semibold text-[#1E1B18] dark:text-[#F5F0EA] mb-1.5">
-            {search ? 'No matching books found' : tab === 'liked' ? 'No liked books yet' : tab === 'finished' ? 'No finished audiobooks yet' : 'Your library is empty'}
+            {search
+              ? 'No matching books found'
+              : tab === 'liked'
+              ? 'No liked books yet'
+              : tab === 'finished'
+              ? 'No finished books yet'
+              : tab === 'listening'
+              ? 'No narrated audiobooks yet'
+              : 'Your library is empty'}
           </h3>
           <p className="text-sm text-[#6F675E] dark:text-[#A89F95] mb-5">
             {search
@@ -216,19 +238,22 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
               : tab === 'liked'
               ? 'Tap the heart on any book details page to keep favorites here.'
               : tab === 'finished'
-              ? 'Completed audiobooks will appear here automatically.'
-              : 'Upload a PDF, DOCX, or EPUB document to begin building your audiobook collection.'}
+              ? 'Books you finish reading or listening to will appear here.'
+              : tab === 'listening'
+              ? 'Open any book to generate Natural or Immersive narration.'
+              : 'Upload a PDF, DOCX, EPUB, or TXT document to start reading or listening.'}
           </p>
-          {tab === 'listening' && !search && (
+          {(tab === 'all' || tab === 'reading') && !search && (
             <button
               onClick={onGoCreate}
               className="px-5 py-2.5 rounded-2xl bg-[#DC624C] hover:bg-[#C8503B] text-white text-sm font-semibold cursor-pointer"
             >
-              Upload a Book
+              Add a Book
             </button>
           )}
         </div>
       ) : (
+        <ScrollReveal>
         <div className="divide-y divide-[#E7DFD5]/80 dark:divide-[#26211C]">
           {filtered.map((book) => {
             const isReadyAudio = book.audioStatus === 'ready';
@@ -305,6 +330,18 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                             <BookOpen className="w-4 h-4 text-[#6F675E]" />
                             Open details
                           </button>
+                          {book.hasReadingContent !== false && book.readingStatus !== 'none' && (
+                            <button
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                onReadBook(book);
+                              }}
+                              className="w-full px-4 py-2.5 text-left text-sm text-[#1E1B18] dark:text-[#F5F0EA] hover:bg-[#FAF6F1] dark:hover:bg-[#2C2621] flex items-center gap-2.5 cursor-pointer"
+                            >
+                              <BookOpen className="w-4 h-4 text-[#DC624C]" />
+                              Read book
+                            </button>
+                          )}
                           {isReadyAudio ? (
                             <button
                               onClick={() => {
@@ -364,9 +401,9 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                     </div>
                   </div>
 
-                  {/* Clean unboxed metadata + coral progress indicator */}
+                  {/* Clean unboxed metadata + independent reading/listening progress */}
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2 text-[11px] font-semibold tracking-[0.06em]">
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold tracking-[0.06em]">
                       <span
                         className={
                           isError
@@ -382,6 +419,14 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                       <span className="text-[#6F675E] dark:text-[#A89F95] font-normal tracking-normal tabular-nums">
                         {formatDurationHuman(book.actualDurationSec || book.estimatedDurationSec)}
                       </span>
+                      {(book.readingProgressPercent || 0) > 0 && (
+                        <>
+                          <span className="text-[#C7BEB3] dark:text-[#4C453E]" aria-hidden="true">·</span>
+                          <span className="text-[#6F675E] dark:text-[#A89F95] font-normal tracking-normal tabular-nums">
+                            {book.readingFinished ? 'Read 100%' : `Read ${book.readingProgressPercent}%`}
+                          </span>
+                        </>
+                      )}
                       {book.isLiked && (
                         <>
                           <span className="text-[#C7BEB3] dark:text-[#4C453E]" aria-hidden="true">·</span>
@@ -390,25 +435,36 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                       )}
                     </div>
 
-                    {isReadyAudio && (
-                      <div className="flex items-center gap-2.5 w-36 sm:w-44">
-                        <div className="flex-1 h-[3px] rounded-full bg-[#E9E1D6] dark:bg-[#2F2A24] overflow-hidden">
-                          <div
-                            className="h-full rounded-full bg-[#DC624C] dark:bg-[#F07F68]"
-                            style={{ width: `${Math.max(2, book.progressPercent || 0)}%` }}
-                          />
+                    <div className="flex items-center gap-2.5">
+                      {book.hasReadingContent !== false && book.readingStatus !== 'none' && (
+                        <button
+                          onClick={() => onReadBook(book)}
+                          className="text-xs font-semibold text-[#DC624C] dark:text-[#F07F68] hover:underline cursor-pointer"
+                        >
+                          Read
+                        </button>
+                      )}
+                      {isReadyAudio && (
+                        <div className="flex items-center gap-2 w-28 sm:w-36">
+                          <div className="flex-1 h-[3px] rounded-full bg-[#E9E1D6] dark:bg-[#2F2A24] overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-[#DC624C] dark:bg-[#F07F68]"
+                              style={{ width: `${Math.max(2, book.progressPercent || 0)}%` }}
+                            />
+                          </div>
+                          <span className="text-[11px] font-mono tabular-nums text-[#6F675E] dark:text-[#A89F95] w-8 text-right">
+                            {book.progressPercent || 0}%
+                          </span>
                         </div>
-                        <span className="text-[11px] font-mono tabular-nums text-[#6F675E] dark:text-[#A89F95] w-8 text-right">
-                          {book.progressPercent || 0}%
-                        </span>
-                      </div>
-                    )}
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
             );
           })}
         </div>
+        </ScrollReveal>
       )}
     </div>
   );

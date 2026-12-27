@@ -3,6 +3,7 @@ import type {
   AdminSubscriptionsSnapshot,
   AudioMode,
   BillingConfigInfo,
+  ChapterAlignmentData,
   CustomAmbienceItem,
   ExtractedDocumentResponse,
   PaymentTransactionItem,
@@ -361,3 +362,56 @@ export async function fetchAdminSubscriptions(): Promise<AdminSubscriptionsSnaps
   }
   return data as AdminSubscriptionsSnapshot;
 }
+
+export async function fetchChapterAlignment(
+  bookId: string,
+  chapterId: string,
+): Promise<ChapterAlignmentData> {
+  const headers = await getBearerHeaders();
+  const res = await fetch(
+    `/api/audio/alignment/${encodeURIComponent(bookId)}/${encodeURIComponent(chapterId)}`,
+    { headers },
+  );
+  if (!res.ok) {
+    return { available: false };
+  }
+  const data = await res.json().catch(() => ({ available: false }));
+  return data as ChapterAlignmentData;
+}
+
+export async function signOriginalDocumentUrl(
+  fileId: string,
+  ext: string,
+  filename?: string,
+): Promise<string> {
+  const headers = await getBearerHeaders();
+  const res = await fetch('/api/books/original/sign-url', {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fileId, ext, filename }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new ApiError(
+      data.error || 'Unable to access the preserved original document.',
+      res.status,
+      data.code,
+    );
+  }
+  return data.url as string;
+}
+
+export async function deleteOriginalDocumentFile(
+  fileId: string,
+  ext: string,
+): Promise<void> {
+  const headers = await getBearerHeaders();
+  await fetch(
+    `/api/books/original/${encodeURIComponent(fileId)}?ext=${encodeURIComponent(ext)}`,
+    {
+      method: 'DELETE',
+      headers,
+    },
+  ).catch(() => undefined);
+}
+

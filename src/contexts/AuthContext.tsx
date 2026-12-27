@@ -60,6 +60,7 @@ interface AuthContextValue {
         | 'defaultAmbienceVolume'
         | 'defaultAmbienceEnabled'
         | 'copyrightAcknowledged'
+        | 'readingPreferences'
       >
     >,
   ) => Promise<void>;
@@ -218,6 +219,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           | 'defaultAmbienceVolume'
           | 'defaultAmbienceEnabled'
           | 'copyrightAcknowledged'
+          | 'readingPreferences'
         >
       >,
     ) => {

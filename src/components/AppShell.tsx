@@ -40,18 +40,27 @@ export const AppShell: React.FC<AppShellProps> = ({ activeView, onNavigate, chil
   const navItems: Array<{ id: AppView; label: string; mobileLabel: string; icon: React.ElementType }> = [
     { id: 'home', label: 'Home', mobileLabel: 'Home', icon: Home },
     { id: 'library', label: 'My Books', mobileLabel: 'My Books', icon: Library },
-    { id: 'create', label: 'Create Audiobook', mobileLabel: 'Create', icon: PlusCircle },
+    { id: 'create', label: 'Add Book', mobileLabel: 'Add', icon: PlusCircle },
     { id: 'profile', label: 'Profile', mobileLabel: 'Profile', icon: User },
   ];
 
   const isNavActive = (id: AppView) => {
     if (activeView === id) return true;
-    if (id === 'library' && (activeView === 'book-detail' || activeView === 'generate')) return true;
+    if (
+      id === 'library' &&
+      (activeView === 'book-detail' || activeView === 'generate' || activeView === 'reader')
+    ) {
+      return true;
+    }
     return false;
   };
 
   const progressPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
-  const showMiniPlayer = Boolean(activeBook && activeView !== 'player');
+  const showMiniPlayer = Boolean(activeBook && activeView !== 'player' && activeView !== 'reader');
+
+  if (activeView === 'reader') {
+    return <>{children}</>;
+  }
 
   return (
     <div className="min-h-screen bg-[#FAF6F1] dark:bg-[#141210] text-[#1E1B18] dark:text-[#F5F0EA] flex">

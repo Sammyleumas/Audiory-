@@ -4,6 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { HERO_IMAGE_URL } from '../services/firebase';
 import { COVER_PRESETS } from '../types/audiory';
 import { BookCover } from '../components/BookCover';
+import { ScrollReveal } from '../components/ScrollReveal';
 
 type AuthModalMode = 'signin' | 'register' | 'reset';
 
@@ -97,15 +98,15 @@ export const LandingPage: React.FC = () => {
       <main id="top">
         <section className="max-w-6xl mx-auto px-6 pt-12 pb-16 lg:pt-20 lg:pb-24">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-stretch">
-            <div className="lg:col-span-6 flex flex-col justify-center">
+            <ScrollReveal immediate className="lg:col-span-6 flex flex-col justify-center">
               <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#C8503B] dark:text-[#F07F68] mb-4">
-                Your private audiobook sanctuary
+                Your private reading & audiobook sanctuary
               </p>
               <h1 className="font-display text-4xl sm:text-5xl lg:text-[3.4rem] font-semibold leading-[1.08] tracking-tight text-[#1E1B18] dark:text-[#F5F0EA] mb-6">
-                Turn personal books into warm, natural audiobooks.
+                Read deeply. Listen warmly. All in one private library.
               </h1>
               <p className="text-base sm:text-lg text-[#6F675E] dark:text-[#A89F95] leading-relaxed max-w-xl mb-8">
-                Upload your PDF, DOCX, or EPUB volumes. Audiory organizes chapters quietly behind the scenes and crafts expressive English narration you can listen to anywhere.
+                Upload your PDF, DOCX, EPUB, or TXT books to read immediately in a distraction-free digital reader—or generate natural AI audiobooks and follow along whenever you want.
               </p>
 
               {authError && (
@@ -137,7 +138,7 @@ export const LandingPage: React.FC = () => {
                 <span aria-hidden="true">·</span>
                 <span>Private owner-only library</span>
               </div>
-            </div>
+            </ScrollReveal>
 
             <div className="lg:col-span-6">
               <div className="relative h-72 sm:h-96 lg:h-full min-h-[340px] rounded-[28px] overflow-hidden shadow-[0_24px_60px_-24px_rgba(30,27,24,0.28)] dark:shadow-[0_24px_60px_-24px_rgba(0,0,0,0.7)]">
@@ -156,40 +157,44 @@ export const LandingPage: React.FC = () => {
         {/* Quiet 3-step Experience */}
         <section id="experience" className="border-t border-[#E7DFD5]/80 dark:border-[#26211C] bg-[#F5EFE7]/60 dark:bg-[#191613]">
           <div className="max-w-6xl mx-auto px-6 py-16 lg:py-20">
-            <div className="max-w-xl mb-12">
+            <ScrollReveal className="max-w-xl mb-12">
               <h2 className="font-display text-3xl font-semibold text-[#1E1B18] dark:text-[#F5F0EA] mb-3">
                 Built to feel like a real bookshelf
               </h2>
               <p className="text-sm sm:text-base text-[#6F675E] dark:text-[#A89F95] leading-relaxed">
                 No cluttered dashboards or robotic converter menus. Just your own books, carefully prepared for focused listening.
               </p>
-            </div>
+            </ScrollReveal>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
               {[
                 {
                   icon: BookOpen,
-                  step: '01. Upload your document',
-                  body: 'Drop in a PDF, DOCX, or EPUB file. Title, author, and chapter order are identified automatically and remain editable.',
+                  step: '01. Upload & read immediately',
+                  body: 'Drop in a PDF, DOCX, EPUB, or TXT file. Read with clean chapter navigation, custom typography, highlights, notes, and bookmarks—no audio generation required.',
                 },
                 {
                   icon: Volume2,
-                  step: '02. Choose the voice & atmosphere',
-                  body: 'Pick Natural narration for pure studio clarity or Immersive narration with gentle, adjustable background ambience.',
+                  step: '02. Generate narration when ready',
+                  body: 'Turn any book into Natural studio narration or Immersive narration with adjustable ambient soundscapes.',
                 },
                 {
                   icon: Headphones,
-                  step: '03. Press Listen anywhere',
-                  body: 'Chapters flow seamlessly with speed controls, sleep timer, bookmarks, automatic resume, and offline caching.',
+                  step: '03. Read & listen together',
+                  body: 'Track reading and listening progress independently, jump between chapters seamlessly, and follow synchronized narrated segments where available.',
                 },
-              ].map((item) => (
-                <div key={item.step} className="bg-white dark:bg-[#201C18] rounded-3xl p-7 shadow-[0_8px_28px_-16px_rgba(30,27,24,0.12)]">
+              ].map((item, idx) => (
+                <ScrollReveal
+                  key={item.step}
+                  delayMs={idx === 1 ? 120 : idx === 2 ? 240 : 0}
+                  className="bg-white dark:bg-[#201C18] rounded-3xl p-7 shadow-[0_8px_28px_-16px_rgba(30,27,24,0.12)]"
+                >
                   <div className="w-11 h-11 rounded-2xl bg-[#FBE9E5] dark:bg-[#35221E] text-[#DC624C] dark:text-[#F07F68] flex items-center justify-center mb-5">
                     <item.icon className="w-5 h-5" />
                   </div>
                   <h3 className="text-base font-semibold text-[#1E1B18] dark:text-[#F5F0EA] mb-2">{item.step}</h3>
                   <p className="text-sm text-[#6F675E] dark:text-[#A89F95] leading-relaxed">{item.body}</p>
-                </div>
+                </ScrollReveal>
               ))}
             </div>
           </div>
@@ -198,7 +203,7 @@ export const LandingPage: React.FC = () => {
         {/* Two Listening Experiences + Visual Cover Palette */}
         <section id="modes" className="max-w-6xl mx-auto px-6 py-16 lg:py-24">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
-            <div className="lg:col-span-5 grid grid-cols-2 gap-4">
+            <ScrollReveal className="lg:col-span-5 grid grid-cols-2 gap-4">
               {COVER_PRESETS.map((preset, idx) => (
                 <div key={preset.id} className={idx % 2 === 1 ? 'mt-6' : ''}>
                   <BookCover
@@ -209,39 +214,39 @@ export const LandingPage: React.FC = () => {
                   />
                 </div>
               ))}
-            </div>
+            </ScrollReveal>
 
-            <div className="lg:col-span-7 space-y-8">
+            <ScrollReveal delayMs={120} className="lg:col-span-7 space-y-8">
               <div>
                 <h2 className="font-display text-3xl sm:text-4xl font-semibold text-[#1E1B18] dark:text-[#F5F0EA] mb-3">
-                  Two listening experiences, tailored to your book
+                  Three ways to experience every book
                 </h2>
                 <p className="text-sm sm:text-base text-[#6F675E] dark:text-[#A89F95] leading-relaxed max-w-xl">
-                  Switch between clean studio speech and quiet ambient immersion at any time without re-uploading your document.
+                  Use your uploaded books strictly as a digital reader, strictly as audiobooks, or pair both modes side by side.
                 </p>
               </div>
 
               <div className="space-y-6 divide-y divide-[#E7DFD5] dark:divide-[#2A2520]">
                 <div className="pt-2">
-                  <h3 className="text-lg font-semibold text-[#1E1B18] dark:text-[#F5F0EA] mb-1.5">Natural Narration</h3>
+                  <h3 className="text-lg font-semibold text-[#1E1B18] dark:text-[#F5F0EA] mb-1.5">Distraction-Free Digital Reader</h3>
                   <p className="text-sm text-[#6F675E] dark:text-[#A89F95] leading-relaxed">
-                    Warm male and female English voices with poised pacing, clear pronunciation, and thoughtful pauses—completely free of background music.
+                    Ivory, warm sepia, and night themes, customizable fonts and spacing, in-book search, bookmarks, anchored highlights, and personal notes.
                   </p>
                 </div>
                 <div className="pt-6">
-                  <h3 className="text-lg font-semibold text-[#1E1B18] dark:text-[#F5F0EA] mb-1.5">Immersive Narration</h3>
+                  <h3 className="text-lg font-semibold text-[#1E1B18] dark:text-[#F5F0EA] mb-1.5">Natural & Immersive Narration</h3>
                   <p className="text-sm text-[#6F675E] dark:text-[#A89F95] leading-relaxed">
-                    Natural storytelling paired with soft, category-matched soundscapes like Warm Library, Soft Rain, Deep Focus for study, or Coastal Tide. Balance narration and ambience volumes live as you listen.
+                    Poised English narration on its own or paired with subtle soundscapes like Warm Library, Soft Rain, Deep Focus, or your own uploaded atmosphere track.
                   </p>
                 </div>
               </div>
-            </div>
+            </ScrollReveal>
           </div>
         </section>
 
         {/* Privacy Pledge */}
         <section id="privacy" className="border-t border-[#E7DFD5]/80 dark:border-[#26211C] bg-[#F5EFE7]/60 dark:bg-[#191613]">
-          <div className="max-w-4xl mx-auto px-6 py-16 text-center">
+          <ScrollReveal className="max-w-4xl mx-auto px-6 py-16 text-center">
             <div className="w-12 h-12 rounded-2xl bg-white dark:bg-[#24201C] text-[#DC624C] dark:text-[#F07F68] flex items-center justify-center mx-auto mb-5 shadow-sm">
               <ShieldCheck className="w-6 h-6" />
             </div>
@@ -258,7 +263,7 @@ export const LandingPage: React.FC = () => {
               Open Your Library
               <ArrowRight className="w-4 h-4" />
             </button>
-          </div>
+          </ScrollReveal>
         </section>
       </main>
 

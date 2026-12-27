@@ -84,9 +84,16 @@ export function buildWavBuffer(
   return Buffer.concat([header, pcmData]);
 }
 
-export function concatWavBuffers(wavs: Buffer[], pauseBetweenMs = 280): {
+export interface WavSegmentOffset {
+  index: number;
+  startSec: number;
+  endSec: number;
+}
+
+export function concatWavBuffersWithOffsets(wavs: Buffer[], pauseBetweenMs = 280): {
   wav: Buffer;
   durationSec: number;
+  offsets: WavSegmentOffset[];
 } {
   if (wavs.length === 0) {
     throw new Error('Cannot assemble an empty audio buffer list.');
@@ -94,22 +101,44 @@ export function concatWavBuffers(wavs: Buffer[], pauseBetweenMs = 280): {
 
   const parsed = wavs.map(parseWavBuffer);
   const { sampleRate, numChannels, bitsPerSample } = parsed[0];
+  const byteRate = (sampleRate * numChannels * bitsPerSample) / 8;
   const pauseBuf = pauseBetweenMs > 0 ? createSilencePcm(pauseBetweenMs, sampleRate, numChannels, bitsPerSample) : null;
+  const pauseSec = pauseBuf && byteRate > 0 ? pauseBuf.length / byteRate : 0;
 
   const segments: Buffer[] = [];
+  const offsets: WavSegmentOffset[] = [];
+  let cursorSec = 0;
+
   parsed.forEach((p, idx) => {
+    const segDurSec = byteRate > 0 ? p.pcmData.length / byteRate : 0;
+    offsets.push({
+      index: idx,
+      startSec: Math.round(cursorSec * 100) / 100,
+      endSec: Math.round((cursorSec + segDurSec) * 100) / 100,
+    });
     segments.push(p.pcmData);
+    cursorSec += segDurSec;
     if (pauseBuf && idx < parsed.length - 1) {
       segments.push(pauseBuf);
+      cursorSec += pauseSec;
     }
   });
 
   const combinedPcm = Buffer.concat(segments);
-  const byteRate = (sampleRate * numChannels * bitsPerSample) / 8;
   const durationSec = byteRate > 0 ? Math.round((combinedPcm.length / byteRate) * 10) / 10 : 0;
 
   return {
     wav: buildWavBuffer(combinedPcm, sampleRate, numChannels, bitsPerSample),
     durationSec,
+    offsets,
   };
 }
+
+export function concatWavBuffers(wavs: Buffer[], pauseBetweenMs = 280): {
+  wav: Buffer;
+  durationSec: number;
+} {
+  const { wav, durationSec } = concatWavBuffersWithOffsets(wavs, pauseBetweenMs);
+  return { wav, durationSec };
+}
+

@@ -258,4 +258,105 @@ export async function deleteAmbienceSound(uid: string, ambienceId: string): Prom
   return true;
 }
 
+// ---------- Chapter Audio Segment Alignment (Real PCM Timing) ----------
+export interface StoredAlignmentSegment {
+  index: number;
+  startSec: number;
+  endSec: number;
+  text: string;
+}
+
+export interface StoredChapterAlignment {
+  version: 1;
+  granularity: 'segment';
+  durationSec: number;
+  generatedAtMs: number;
+  segments: StoredAlignmentSegment[];
+}
+
+function resolveAlignmentPath(uid: string, bookId: string, chapterId: string): string {
+  if (!isValidResourceId(uid) || !isValidResourceId(bookId) || !isValidResourceId(chapterId)) {
+    throw new Error('Invalid alignment storage identifier.');
+  }
+  const resolved = path.resolve(AUDIO_ROOT, uid, bookId, `${chapterId}.align.json`);
+  if (!resolved.startsWith(AUDIO_ROOT + path.sep)) {
+    throw new Error('Alignment path escapes allowed directory.');
+  }
+  return resolved;
+}
+
+export async function saveChapterAlignment(
+  uid: string,
+  bookId: string,
+  chapterId: string,
+  alignment: StoredChapterAlignment,
+): Promise<void> {
+  const filePath = resolveAlignmentPath(uid, bookId, chapterId);
+  await fs.promises.mkdir(path.dirname(filePath), { recursive: true });
+  await fs.promises.writeFile(filePath, JSON.stringify(alignment), 'utf8');
+}
+
+export async function getChapterAlignment(
+  uid: string,
+  bookId: string,
+  chapterId: string,
+): Promise<StoredChapterAlignment | null> {
+  try {
+    const filePath = resolveAlignmentPath(uid, bookId, chapterId);
+    if (!fs.existsSync(filePath)) return null;
+    const raw = await fs.promises.readFile(filePath, 'utf8');
+    return JSON.parse(raw) as StoredChapterAlignment;
+  } catch {
+    return null;
+  }
+}
+
+// ---------- Original Uploaded Documents & Structured Reading Blocks ----------
+const DOCS_ROOT = path.resolve(getDataRoot(), 'documents');
+const ALLOWED_DOC_EXTS = new Set(['pdf', 'docx', 'epub', 'txt']);
+
+function resolveOriginalDocPath(uid: string, fileId: string, ext: string): string {
+  if (!isValidResourceId(uid) || !isValidResourceId(fileId) || !ALLOWED_DOC_EXTS.has(ext)) {
+    throw new Error('Invalid original document identifier.');
+  }
+  const resolved = path.resolve(DOCS_ROOT, uid, `${fileId}.${ext}`);
+  if (!resolved.startsWith(DOCS_ROOT + path.sep)) {
+    throw new Error('Document storage path escapes allowed directory.');
+  }
+  return resolved;
+}
+
+export async function saveOriginalDocument(
+  uid: string,
+  fileId: string,
+  ext: 'pdf' | 'docx' | 'epub' | 'txt',
+  buffer: Buffer,
+): Promise<{ sizeBytes: number }> {
+  const filePath = resolveOriginalDocPath(uid, fileId, ext);
+  await fs.promises.mkdir(path.dirname(filePath), { recursive: true });
+  await fs.promises.writeFile(filePath, buffer);
+  return { sizeBytes: buffer.length };
+}
+
+export function getOriginalDocumentFilePath(uid: string, fileId: string, ext: string): string | null {
+  try {
+    const filePath = resolveOriginalDocPath(uid, fileId, ext);
+    return fs.existsSync(filePath) ? filePath : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function deleteOriginalDocument(uid: string, fileId: string, ext: string): Promise<void> {
+  try {
+    const filePath = resolveOriginalDocPath(uid, fileId, ext);
+    if (fs.existsSync(filePath)) {
+      await fs.promises.rm(filePath, { force: true });
+    }
+  } catch {
+    // ignore invalid identifiers on cleanup
+  }
+}
+
+
 

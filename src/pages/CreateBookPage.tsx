@@ -9,6 +9,7 @@ import {
   RotateCcw,
   Loader2,
   ImagePlus,
+  BookOpen,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { uploadAndExtractDocument, uploadCoverImage } from '../services/api';
@@ -17,6 +18,7 @@ import {
   finalizeBookExtraction,
   markBookProcessingError,
 } from '../services/libraryService';
+import { cacheChapterBlocks, estimateReadingTimeSec, formatReadingTimeCompact } from '../services/readingContentService';
 import { BookCover } from '../components/BookCover';
 import {
   COVER_PRESETS,
@@ -28,8 +30,10 @@ import {
   type FileFormat,
 } from '../types/audiory';
 
+export type CreateBookDestination = 'detail' | 'read' | 'generate';
+
 interface CreateBookPageProps {
-  onBookCreated: (bookId: string, goToGenerate: boolean) => Promise<void>;
+  onBookCreated: (bookId: string, destination: CreateBookDestination) => Promise<void>;
   onRefreshBooks: () => Promise<BookRecord[]>;
 }
 
@@ -130,7 +134,7 @@ export const CreateBookPage: React.FC<CreateBookPageProps> = ({
       setAuthor(result.author || 'Unknown Author');
       setCategory(result.category || 'General');
       setDescription(result.description || '');
-      setCoverUrl(pickCoverForCategory(result.category));
+      setCoverUrl(result.embeddedCoverUrl || pickCoverForCategory(result.category));
       setStage('confirm');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to process document.';
@@ -150,10 +154,10 @@ export const CreateBookPage: React.FC<CreateBookPageProps> = ({
     setErrorMsg('');
   };
 
-  const handleConfirmSave = async (goToGenerate: boolean) => {
+  const handleConfirmSave = async (destination: CreateBookDestination) => {
     if (!user || !draftBookId || !extracted) return;
     if (!rightsChecked) {
-      setErrorMsg('Please confirm you have the right to upload and convert this document.');
+      setErrorMsg('Please confirm you have the right to upload and use this document.');
       return;
     }
 
@@ -170,14 +174,28 @@ export const CreateBookPage: React.FC<CreateBookPageProps> = ({
         coverUrl,
         ambiencePreset: extracted.suggestedAmbience || 'warm-library',
         hasChapters: extracted.hasChapters,
+        originalFileId: extracted.originalFileId,
+        originalFileExt: extracted.originalFileExt,
+        totalPages: extracted.totalPages,
         chapters: extracted.chapters,
       });
+
+      // Cache rich structured reading blocks locally in IndexedDB for instant rendering
+      await Promise.all(
+        extracted.chapters.slice(0, 60).map((ch) => {
+          if (ch.blocks && ch.blocks.length > 0) {
+            const chId = `ch_${String(ch.index).padStart(3, '0')}`;
+            return cacheChapterBlocks(draftBookId, chId, ch.blocks);
+          }
+          return Promise.resolve();
+        }),
+      ).catch(() => undefined);
 
       if (!profile?.copyrightAcknowledged) {
         saveProfileUpdates({ copyrightAcknowledged: true }).catch(() => undefined);
       }
 
-      await onBookCreated(draftBookId, goToGenerate);
+      await onBookCreated(draftBookId, destination);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Could not save book metadata.');
       setStage('confirm');
@@ -219,10 +237,10 @@ export const CreateBookPage: React.FC<CreateBookPageProps> = ({
     <div className="max-w-3xl mx-auto space-y-8">
       <div>
         <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#1E1B18] dark:text-[#F5F0EA]">
-          Create Audiobook
+          Add Book
         </h1>
         <p className="text-sm sm:text-base text-[#6F675E] dark:text-[#A89F95] mt-1.5">
-          Upload a personal PDF, DOCX, or EPUB volume to prepare its title, author, and chapters.
+          Upload a personal PDF, DOCX, EPUB, or TXT file to read digitally right away—or turn it into an audiobook whenever you choose.
         </p>
       </div>
 
@@ -305,7 +323,7 @@ export const CreateBookPage: React.FC<CreateBookPageProps> = ({
                     Drop your book here
                   </h2>
                   <p className="text-sm text-[#6F675E] dark:text-[#A89F95] mt-1.5">
-                    Supports PDF, DOCX, EPUB, and TXT files up to {MAX_MB} MB · English narration
+                    Supports PDF, DOCX, EPUB, and TXT files up to {MAX_MB} MB · Read digitally or add narration
                   </p>
                 </div>
 
@@ -359,8 +377,9 @@ export const CreateBookPage: React.FC<CreateBookPageProps> = ({
                   Confirm book details
                 </h2>
                 <p className="text-xs text-[#6F675E] dark:text-[#A89F95] mt-0.5 tabular-nums">
-                  {extracted.totalWordCount.toLocaleString()} words · Est. {formatDurationHuman(extracted.estimatedDurationSec)} ·{' '}
-                  {extracted.hasChapters ? `${extracted.chapters.length} chapters detected` : 'Single continuous audiobook'}
+                  {extracted.totalWordCount.toLocaleString()} words · {formatReadingTimeCompact(estimateReadingTimeSec(extracted.totalWordCount))} read · Est. {formatDurationHuman(extracted.estimatedDurationSec)} audio ·{' '}
+                  {extracted.hasChapters ? `${extracted.chapters.length} chapters detected` : 'Continuous book'}
+                  {extracted.totalPages ? ` · ${extracted.totalPages} pages` : ''}
                 </p>
               </div>
             </div>
@@ -521,7 +540,7 @@ export const CreateBookPage: React.FC<CreateBookPageProps> = ({
               className="mt-1 accent-[#DC624C] w-4 h-4 shrink-0"
             />
             <span className="text-xs text-[#4A443E] dark:text-[#CFC6BC] leading-relaxed">
-              I confirm that I own or have permission to upload and convert this document into a private personal audiobook.
+              I confirm that I own or have permission to upload, read, and optionally convert this document in my private personal library.
             </span>
           </label>
 
@@ -531,18 +550,26 @@ export const CreateBookPage: React.FC<CreateBookPageProps> = ({
             </div>
           )}
 
-          <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-3 pt-2">
+          <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-3 pt-2 flex-wrap">
             <button
-              onClick={() => handleConfirmSave(false)}
+              onClick={() => handleConfirmSave('detail')}
               disabled={stage === 'saving'}
-              className="px-6 py-3.5 rounded-2xl bg-[#F3ECE3] dark:bg-[#2A2520] text-[#1E1B18] dark:text-[#F5F0EA] text-sm font-semibold hover:opacity-90 cursor-pointer disabled:opacity-60"
+              className="px-5 py-3.5 rounded-2xl bg-[#F3ECE3] dark:bg-[#2A2520] text-[#1E1B18] dark:text-[#F5F0EA] text-sm font-semibold hover:opacity-90 cursor-pointer disabled:opacity-60"
             >
               Save to My Books
             </button>
             <button
-              onClick={() => handleConfirmSave(true)}
+              onClick={() => handleConfirmSave('generate')}
               disabled={stage === 'saving'}
-              className="inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-2xl bg-[#DC624C] hover:bg-[#C8503B] text-white text-sm font-semibold shadow-[0_10px_24px_-10px_rgba(220,98,76,0.55)] cursor-pointer disabled:opacity-60"
+              className="inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl border border-[#DC624C] text-[#DC624C] dark:text-[#F07F68] text-sm font-semibold hover:bg-[#FBE9E5]/50 dark:hover:bg-[#35221E]/50 cursor-pointer disabled:opacity-60"
+            >
+              Save & Create Audiobook
+              <ArrowRight className="w-4 h-4" />
+            </button>
+            <button
+              onClick={() => handleConfirmSave('read')}
+              disabled={stage === 'saving'}
+              className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl bg-[#DC624C] hover:bg-[#C8503B] text-white text-sm font-semibold shadow-[0_10px_24px_-10px_rgba(220,98,76,0.55)] cursor-pointer disabled:opacity-60"
             >
               {stage === 'saving' ? (
                 <>
@@ -551,8 +578,8 @@ export const CreateBookPage: React.FC<CreateBookPageProps> = ({
                 </>
               ) : (
                 <>
-                  Save & Choose Voice
-                  <ArrowRight className="w-4 h-4" />
+                  <BookOpen className="w-4 h-4" />
+                  Start Reading
                 </>
               )}
             </button>

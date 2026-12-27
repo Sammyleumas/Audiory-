@@ -62,6 +62,25 @@ service cloud.firestore {
     }
 
     // ---------- Entity Validation Blueprints ----------
+    function isValidReadingPreferences(prefs) {
+      return prefs is map
+        && prefs.keys().hasAll([
+          'theme', 'fontFamily', 'fontSize', 'lineHeight',
+          'paragraphSpacing', 'readingWidth', 'textAlign'
+        ])
+        && prefs.keys().hasOnly([
+          'theme', 'fontFamily', 'fontSize', 'lineHeight',
+          'paragraphSpacing', 'readingWidth', 'textAlign'
+        ])
+        && (prefs.theme in ['light', 'sepia', 'dark'])
+        && (prefs.fontFamily in ['serif', 'literary', 'sans', 'mono'])
+        && prefs.fontSize is number && prefs.fontSize >= 14 && prefs.fontSize <= 28
+        && prefs.lineHeight is number && prefs.lineHeight >= 1.35 && prefs.lineHeight <= 2.2
+        && prefs.paragraphSpacing is number && prefs.paragraphSpacing >= 0.5 && prefs.paragraphSpacing <= 2.0
+        && (prefs.readingWidth in ['narrow', 'medium', 'wide'])
+        && (prefs.textAlign in ['left', 'justify']);
+    }
+
     function isValidUserProfile(data) {
       return data.keys().hasAll([
           'uid', 'email', 'displayName', 'theme', 'defaultVoice', 'defaultMode',
@@ -71,13 +90,15 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'uid', 'email', 'displayName', 'photoUrl', 'theme', 'defaultVoice', 'defaultMode',
           'defaultSpeed', 'defaultNarrationVolume', 'defaultAmbienceVolume',
-          'defaultAmbienceEnabled', 'copyrightAcknowledged', 'isDisabled', 'createdAt', 'updatedAt'
+          'defaultAmbienceEnabled', 'copyrightAcknowledged', 'readingPreferences',
+          'isDisabled', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.uid)
         && data.uid == request.auth.uid
         && isValidString(data.email, 3, 160)
         && isValidString(data.displayName, 1, 100)
         && (!('photoUrl' in data) || isValidString(data.photoUrl, 0, 500))
+        && (!('readingPreferences' in data) || isValidReadingPreferences(data.readingPreferences))
         && (!('isDisabled' in data) || data.isDisabled is bool)
         && (data.theme in ['light', 'dark'])
         && isValidVoice(data.defaultVoice)
@@ -108,8 +129,11 @@ service cloud.firestore {
           'customAmbienceId', 'customAmbienceName',
           'chapterCount', 'hasChapters', 'totalWordCount', 'estimatedDurationSec',
           'actualDurationSec', 'isLiked', 'isFinished', 'currentChapterIndex',
-          'currentPositionSec', 'progressPercent', 'lastPlayedAtMs', 'isSample',
-          'createdAt', 'updatedAt'
+          'currentPositionSec', 'progressPercent', 'lastPlayedAtMs',
+          'hasReadingContent', 'readingStatus', 'hasOriginalFile', 'originalFileId',
+          'originalFileExt', 'totalPages', 'readingChapterIndex', 'readingBlockIndex',
+          'readingProgressPercent', 'readingFinished', 'lastReadAtMs', 'totalReadingTimeSec',
+          'isSample', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
         && isValidString(data.title, 1, 200)
@@ -140,6 +164,18 @@ service cloud.firestore {
         && data.currentPositionSec is number && data.currentPositionSec >= 0 && data.currentPositionSec <= 864000
         && data.progressPercent is number && data.progressPercent >= 0 && data.progressPercent <= 100
         && data.lastPlayedAtMs is number && data.lastPlayedAtMs >= 0
+        && (!('hasReadingContent' in data) || data.hasReadingContent is bool)
+        && (!('readingStatus' in data) || (data.readingStatus in ['none', 'processing', 'ready', 'error']))
+        && (!('hasOriginalFile' in data) || data.hasOriginalFile is bool)
+        && (!('originalFileId' in data) || isValidString(data.originalFileId, 0, 128))
+        && (!('originalFileExt' in data) || (data.originalFileExt in ['pdf', 'docx', 'epub', 'txt']))
+        && (!('totalPages' in data) || (data.totalPages is number && data.totalPages >= 0 && data.totalPages <= 10000))
+        && (!('readingChapterIndex' in data) || (data.readingChapterIndex is number && data.readingChapterIndex >= 0 && data.readingChapterIndex <= 200))
+        && (!('readingBlockIndex' in data) || (data.readingBlockIndex is number && data.readingBlockIndex >= 0 && data.readingBlockIndex <= 50000))
+        && (!('readingProgressPercent' in data) || (data.readingProgressPercent is number && data.readingProgressPercent >= 0 && data.readingProgressPercent <= 100))
+        && (!('readingFinished' in data) || data.readingFinished is bool)
+        && (!('lastReadAtMs' in data) || (data.lastReadAtMs is number && data.lastReadAtMs >= 0))
+        && (!('totalReadingTimeSec' in data) || (data.totalReadingTimeSec is number && data.totalReadingTimeSec >= 0 && data.totalReadingTimeSec <= 8640000))
         && data.isSample is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -189,6 +225,33 @@ service cloud.firestore {
         && data.positionSec is number && data.positionSec >= 0 && data.positionSec <= 86400
         && isValidString(data.note, 0, 400)
         && data.createdAt is timestamp;
+    }
+
+    function isValidAnnotation(data) {
+      return data.keys().hasAll([
+          'ownerId', 'bookId', 'chapterId', 'chapterIndex', 'chapterTitle',
+          'blockIndex', 'startOffset', 'endOffset', 'type', 'color',
+          'selectedText', 'note', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'bookId', 'chapterId', 'chapterIndex', 'chapterTitle',
+          'blockIndex', 'startOffset', 'endOffset', 'type', 'color',
+          'selectedText', 'note', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && isValidId(data.bookId)
+        && isValidId(data.chapterId)
+        && data.chapterIndex is number && data.chapterIndex >= 0 && data.chapterIndex <= 200
+        && isValidString(data.chapterTitle, 1, 200)
+        && data.blockIndex is number && data.blockIndex >= 0 && data.blockIndex <= 50000
+        && data.startOffset is number && data.startOffset >= 0 && data.startOffset <= 200000
+        && data.endOffset is number && data.endOffset >= 0 && data.endOffset <= 200000
+        && (data.type in ['bookmark', 'highlight', 'note'])
+        && (data.color in ['none', 'amber', 'coral', 'sage', 'sky'])
+        && isValidString(data.selectedText, 0, 1000)
+        && isValidString(data.note, 0, 1200)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     function isValidAudioJob(data) {
@@ -276,7 +339,7 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'displayName', 'photoUrl', 'theme', 'defaultVoice', 'defaultMode',
               'defaultSpeed', 'defaultNarrationVolume', 'defaultAmbienceVolume',
-              'defaultAmbienceEnabled', 'copyrightAcknowledged', 'updatedAt'
+              'defaultAmbienceEnabled', 'copyrightAcknowledged', 'readingPreferences', 'updatedAt'
             ])
           ) || (
             isAdmin()
@@ -319,7 +382,9 @@ service cloud.firestore {
               incoming().diff(existing()).affectedKeys().hasOnly([
                 'title', 'author', 'category', 'description', 'coverUrl',
                 'processingStatus', 'errorMessage', 'chapterCount', 'hasChapters',
-                'totalWordCount', 'estimatedDurationSec', 'updatedAt'
+                'totalWordCount', 'estimatedDurationSec', 'hasReadingContent',
+                'readingStatus', 'hasOriginalFile', 'originalFileId', 'originalFileExt',
+                'totalPages', 'updatedAt'
               ]) ||
               incoming().diff(existing()).affectedKeys().hasOnly([
                 'audioStatus', 'audioMode', 'voiceName', 'ambiencePreset',
@@ -329,6 +394,11 @@ service cloud.firestore {
               incoming().diff(existing()).affectedKeys().hasOnly([
                 'isLiked', 'isFinished', 'currentChapterIndex',
                 'currentPositionSec', 'progressPercent', 'lastPlayedAtMs', 'updatedAt'
+              ]) ||
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'readingChapterIndex', 'readingBlockIndex', 'readingProgressPercent',
+                'readingFinished', 'lastReadAtMs', 'totalReadingTimeSec',
+                'hasReadingContent', 'readingStatus', 'hasOriginalFile', 'isLiked', 'updatedAt'
               ])
             )
           )
@@ -410,6 +480,38 @@ service cloud.firestore {
         allow delete: if isVerified()
           && isValidId(bookId)
           && isValidId(bookmarkId)
+          && (existing().ownerId == request.auth.uid || isAdmin());
+      }
+
+      // ---------- Reading Annotations Subcollection (Bookmarks, Highlights, Notes) ----------
+      match /annotations/{annotationId} {
+        allow get: if isValidId(bookId) && isValidId(annotationId) && (isBookOwner(bookId) || isAdmin());
+        allow list: if isValidId(bookId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+
+        allow create: if isVerified()
+          && isValidId(bookId)
+          && isValidId(annotationId)
+          && isValidAnnotation(incoming())
+          && incoming().ownerId == request.auth.uid
+          && incoming().bookId == bookId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isBookOwner(bookId);
+
+        allow update: if isVerified()
+          && isValidId(bookId)
+          && isValidId(annotationId)
+          && isValidAnnotation(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().bookId == existing().bookId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && existing().ownerId == request.auth.uid
+          && incoming().diff(existing()).affectedKeys().hasOnly(['color', 'note', 'updatedAt']);
+
+        allow delete: if isVerified()
+          && isValidId(bookId)
+          && isValidId(annotationId)
           && (existing().ownerId == request.auth.uid || isAdmin());
       }
     }

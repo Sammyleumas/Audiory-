@@ -24,6 +24,59 @@ export type FileFormat = 'pdf' | 'docx' | 'epub' | 'txt';
 export type ProcessingStatus = 'processing' | 'ready' | 'error';
 export type BookAudioStatus = 'none' | 'queued' | 'generating' | 'ready' | 'error';
 export type JobStatus = 'queued' | 'running' | 'completed' | 'failed';
+export type ReadingTheme = 'light' | 'sepia' | 'dark';
+export type ReadingFontFamily = 'serif' | 'literary' | 'sans' | 'mono';
+export type ReadingWidth = 'narrow' | 'medium' | 'wide';
+export type ReadingTextAlign = 'left' | 'justify';
+export type ReadingStatus = 'none' | 'processing' | 'ready' | 'error';
+export type AnnotationType = 'bookmark' | 'highlight' | 'note';
+export type HighlightColor = 'none' | 'amber' | 'coral' | 'sage' | 'sky';
+
+export interface ReadingPreferences {
+  theme: ReadingTheme;
+  fontFamily: ReadingFontFamily;
+  fontSize: number;
+  lineHeight: number;
+  paragraphSpacing: number;
+  readingWidth: ReadingWidth;
+  textAlign: ReadingTextAlign;
+}
+
+export const DEFAULT_READING_PREFERENCES: ReadingPreferences = {
+  theme: 'light',
+  fontFamily: 'serif',
+  fontSize: 18,
+  lineHeight: 1.75,
+  paragraphSpacing: 1.0,
+  readingWidth: 'medium',
+  textAlign: 'left',
+};
+
+export interface ReadingBlock {
+  id: string;
+  type: 'heading' | 'paragraph' | 'list' | 'table' | 'blockquote' | 'page-marker';
+  level?: 1 | 2 | 3 | 4;
+  text: string;
+  items?: string[];
+  ordered?: boolean;
+  rows?: string[][];
+  pageNumber?: number;
+}
+
+export interface ChapterAlignmentSegment {
+  index: number;
+  startSec: number;
+  endSec: number;
+  text: string;
+}
+
+export interface ChapterAlignmentData {
+  available: boolean;
+  granularity?: 'segment';
+  durationSec?: number;
+  generatedAtMs?: number;
+  segments?: ChapterAlignmentSegment[];
+}
 
 export interface UserProfile {
   uid: string;
@@ -38,6 +91,7 @@ export interface UserProfile {
   defaultAmbienceVolume: number;
   defaultAmbienceEnabled: boolean;
   copyrightAcknowledged: boolean;
+  readingPreferences?: ReadingPreferences;
   isDisabled?: boolean;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
@@ -85,6 +139,18 @@ export interface BookRecord {
   currentPositionSec: number;
   progressPercent: number;
   lastPlayedAtMs: number;
+  hasReadingContent?: boolean;
+  readingStatus?: ReadingStatus;
+  hasOriginalFile?: boolean;
+  originalFileId?: string;
+  originalFileExt?: FileFormat;
+  totalPages?: number;
+  readingChapterIndex?: number;
+  readingBlockIndex?: number;
+  readingProgressPercent?: number;
+  readingFinished?: boolean;
+  lastReadAtMs?: number;
+  totalReadingTimeSec?: number;
   isSample: boolean;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
@@ -118,6 +184,24 @@ export interface BookmarkRecord {
   positionSec: number;
   note: string;
   createdAt?: Timestamp;
+}
+
+export interface ReadingAnnotationRecord {
+  id: string;
+  ownerId: string;
+  bookId: string;
+  chapterId: string;
+  chapterIndex: number;
+  chapterTitle: string;
+  blockIndex: number;
+  startOffset: number;
+  endOffset: number;
+  type: AnnotationType;
+  color: HighlightColor;
+  selectedText: string;
+  note: string;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
 }
 
 export interface AudioJobRecord {
@@ -154,6 +238,9 @@ export interface ExtractedDocumentResponse {
   fileType: FileFormat;
   originalFilename: string;
   fileSizeBytes: number;
+  originalFileId?: string;
+  originalFileExt?: FileFormat;
+  embeddedCoverUrl?: string;
   title: string;
   author: string;
   category: string;
@@ -163,11 +250,15 @@ export interface ExtractedDocumentResponse {
     index: number;
     title: string;
     contentText: string;
+    blocks?: ReadingBlock[];
     wordCount: number;
     estimatedDurationSec: number;
+    pageStart?: number;
+    pageEnd?: number;
   }>;
   hasChapters: boolean;
   totalWordCount: number;
+  totalPages?: number;
   estimatedDurationSec: number;
   isScannedLikely: boolean;
   warning: string;
@@ -253,6 +344,7 @@ export type AppView =
   | 'profile'
   | 'subscription'
   | 'book-detail'
+  | 'reader'
   | 'generate'
   | 'player'
   | 'admin';

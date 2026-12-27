@@ -1,14 +1,18 @@
 import React from 'react';
-import { Headphones, Plus, Play, ChevronRight, Upload, Clock, AlertTriangle, Mail } from 'lucide-react';
+import { BookOpen, Headphones, Plus, Play, ChevronRight, Upload, Clock, AlertTriangle, Mail } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useSubscription } from '../contexts/SubscriptionContext';
 import { BookCover } from '../components/BookCover';
+import { HomeGridSkeleton } from '../components/PageSkeleton';
+import { ScrollReveal } from '../components/ScrollReveal';
+import { formatReadingTimeCompact } from '../services/readingContentService';
 import { formatDurationHuman, type BookRecord } from '../types/audiory';
 
 interface HomePageProps {
   books: BookRecord[];
   loading: boolean;
   onOpenBook: (book: BookRecord) => void;
+  onReadBook: (book: BookRecord) => void;
   onListenBook: (book: BookRecord) => void;
   onGoCreate: () => void;
   onGoLibrary: () => void;
@@ -19,6 +23,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   books,
   loading,
   onOpenBook,
+  onReadBook,
   onListenBook,
   onGoCreate,
   onGoLibrary,
@@ -26,7 +31,7 @@ export const HomePage: React.FC<HomePageProps> = ({
 }) => {
   const { profile, user, resendVerificationEmail, authNotice } = useAuth();
   const { subscription } = useSubscription();
-  const firstName = (profile?.displayName || user?.displayName || 'Listener').split(' ')[0];
+  const firstName = (profile?.displayName || user?.displayName || 'Reader').split(' ')[0];
   const needsVerification = Boolean(
     user && !user.emailVerified && user.providerData.some((p) => p.providerId === 'password'),
   );
@@ -34,14 +39,28 @@ export const HomePage: React.FC<HomePageProps> = ({
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
 
-  // Priority 1: Continue Listening (recently played or in-progress ready books)
+  // Reading stats derived strictly from real Firestore book records
+  const totalReadingTimeSec = books.reduce((sum, b) => sum + (b.totalReadingTimeSec || 0), 0);
+  const booksReadCount = books.filter((b) => b.readingFinished).length;
+  const activeReadingCount = books.filter(
+    (b) => b.hasReadingContent !== false && b.readingStatus !== 'none' && !b.readingFinished && (b.readingProgressPercent || 0) > 0,
+  ).length;
+  const narratedCount = books.filter((b) => b.audioStatus === 'ready').length;
+
+  // Continue Reading (digital books ready to read or in progress)
+  const continueReading = books
+    .filter((b) => b.hasReadingContent !== false && b.readingStatus !== 'none' && !b.readingFinished)
+    .sort((a, b) => (b.lastReadAtMs || b.createdAt?.toMillis?.() || 0) - (a.lastReadAtMs || a.createdAt?.toMillis?.() || 0))
+    .slice(0, 4);
+
+  // Continue Listening (recently played or in-progress ready audiobooks)
   const continueListening = books
     .filter((b) => b.audioStatus === 'ready' && !b.isFinished)
     .sort((a, b) => (b.lastPlayedAtMs || 0) - (a.lastPlayedAtMs || 0))
     .slice(0, 4);
 
   const recentlyAdded = books.slice(0, 4);
-  const recentlyCompleted = books.filter((b) => b.isFinished).slice(0, 4);
+  const recentlyCompleted = books.filter((b) => b.isFinished || b.readingFinished).slice(0, 4);
 
   return (
     <div className="space-y-10">
@@ -61,7 +80,7 @@ export const HomePage: React.FC<HomePageProps> = ({
           className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-[#DC624C] hover:bg-[#C8503B] text-white text-sm font-semibold shadow-[0_10px_24px_-12px_rgba(220,98,76,0.55)] transition-all active:scale-[0.98] cursor-pointer whitespace-nowrap shrink-0"
         >
           <Plus className="w-4 h-4" />
-          Upload a book
+          Add a book
         </button>
       </section>
 
@@ -100,16 +119,16 @@ export const HomePage: React.FC<HomePageProps> = ({
             )}
             <p className="text-xs sm:text-sm font-medium truncate">
               {subscription.status === 'active'
-                ? 'Subscription active'
+                ? 'Audiobook narration subscription active · Reading is always included'
                 : subscription.status === 'trial'
-                ? `7-day free trial · ${
+                ? `7-day free trial for audio narration · ${
                     subscription.remainingDays > 1
                       ? `${subscription.remainingDays} days remaining`
                       : `${Math.max(1, subscription.remainingHours)} hours remaining`
                   }`
                 : subscription.status === 'trial_expired'
-                ? 'Your 7-day free trial has ended. Activate a subscription to create new audiobooks.'
-                : 'Subscription required for new audiobook generation.'}
+                ? 'Your audio narration trial has ended. You can keep reading all your books anytime.'
+                : 'Audio generation requires an active plan. Digital reading stays available.'}
             </p>
           </div>
           <button
@@ -122,34 +141,160 @@ export const HomePage: React.FC<HomePageProps> = ({
       )}
 
       {loading ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="h-36 rounded-3xl bg-white/70 dark:bg-[#1E1B18] animate-pulse" />
-          ))}
-        </div>
+        <HomeGridSkeleton />
       ) : books.length === 0 ? (
         /* Thoughtful warm empty state — zero fabricated books */
         <section className="bg-white dark:bg-[#1E1B18] rounded-[32px] p-8 sm:p-12 text-center shadow-[0_12px_36px_-20px_rgba(30,27,24,0.14)]">
           <div className="w-16 h-16 rounded-3xl bg-[#FBE9E5] dark:bg-[#35221E] text-[#DC624C] dark:text-[#F07F68] flex items-center justify-center mx-auto mb-5">
-            <Headphones className="w-8 h-8" />
+            <BookOpen className="w-8 h-8" />
           </div>
           <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#1E1B18] dark:text-[#F5F0EA] mb-3">
             Your bookshelf is ready for its first book
           </h2>
           <p className="text-sm sm:text-base text-[#6F675E] dark:text-[#A89F95] max-w-md mx-auto leading-relaxed mb-7">
-            Upload a personal PDF, DOCX, or EPUB document to extract chapters, pick a warm voice, and generate your first private audiobook.
+            Upload a personal PDF, DOCX, EPUB, or TXT book to read digitally right away—or generate warm narration whenever you want to listen.
           </p>
           <button
             onClick={onGoCreate}
             className="inline-flex items-center gap-2 px-7 py-3.5 rounded-2xl bg-[#DC624C] hover:bg-[#C8503B] text-white text-sm font-semibold transition-colors cursor-pointer"
           >
             <Upload className="w-4 h-4" />
-            Create Your First Audiobook
+            Add Your First Book
           </button>
         </section>
       ) : (
         <>
-          {/* Section 1: Continue Listening (Primary focus) */}
+          {/* Quiet Real Reading Statistics Strip */}
+          <ScrollReveal>
+            <section className="grid grid-cols-2 sm:grid-cols-4 gap-4 border-y border-[#E7DFD5] dark:border-[#26211C] py-5">
+              <div>
+                <p className="text-[11px] uppercase tracking-[0.12em] text-[#6F675E] dark:text-[#A89F95]">
+                  Library
+                </p>
+                <p className="font-display text-2xl font-semibold text-[#1E1B18] dark:text-[#F5F0EA] mt-1 tabular-nums">
+                  {books.length}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] uppercase tracking-[0.12em] text-[#6F675E] dark:text-[#A89F95]">
+                  Reading Now
+                </p>
+                <p className="font-display text-2xl font-semibold text-[#1E1B18] dark:text-[#F5F0EA] mt-1 tabular-nums">
+                  {activeReadingCount}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] uppercase tracking-[0.12em] text-[#6F675E] dark:text-[#A89F95]">
+                  Books Read
+                </p>
+                <p className="font-display text-2xl font-semibold text-[#1E1B18] dark:text-[#F5F0EA] mt-1 tabular-nums">
+                  {booksReadCount}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] uppercase tracking-[0.12em] text-[#6F675E] dark:text-[#A89F95]">
+                  Time Read · Audio
+                </p>
+                <p className="font-display text-2xl font-semibold text-[#1E1B18] dark:text-[#F5F0EA] mt-1 tabular-nums">
+                  {totalReadingTimeSec > 0 ? formatReadingTimeCompact(totalReadingTimeSec) : '0 min'}
+                  <span className="font-sans text-xs font-normal text-[#6F675E] dark:text-[#A89F95] ml-1.5">
+                    · {narratedCount} audio
+                  </span>
+                </p>
+              </div>
+            </section>
+          </ScrollReveal>
+
+          {/* Section 1: Continue Reading */}
+          {continueReading.length > 0 && (
+            <ScrollReveal>
+              <section className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <h2 className="font-display text-2xl font-semibold text-[#1E1B18] dark:text-[#F5F0EA]">
+                    Continue Reading
+                  </h2>
+                  <button
+                    onClick={onGoLibrary}
+                    className="text-sm font-medium text-[#C8503B] dark:text-[#F07F68] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    View all <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                  {continueReading.slice(0, 2).map((book) => (
+                    <div
+                      key={book.id}
+                      className="bg-white dark:bg-[#1E1B18] rounded-3xl p-4 sm:p-5 flex items-center gap-4 shadow-[0_8px_28px_-16px_rgba(30,27,24,0.14)] hover:shadow-[0_12px_32px_-16px_rgba(30,27,24,0.22)] transition-shadow"
+                    >
+                      <button
+                        onClick={() => onOpenBook(book)}
+                        className="relative shrink-0 cursor-pointer"
+                      >
+                        <BookCover
+                          src={book.coverUrl}
+                          title={book.title}
+                          className="w-20 h-24 sm:w-24 sm:h-28"
+                          roundedClass="rounded-2xl"
+                        />
+                      </button>
+
+                      <div className="flex-1 min-w-0">
+                        <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#6F675E] dark:text-[#A89F95] mb-1">
+                          Digital Book · {book.fileType.toUpperCase()}
+                        </p>
+                        <button
+                          onClick={() => onOpenBook(book)}
+                          className="text-left w-full cursor-pointer"
+                        >
+                          <h3 className="text-base font-semibold text-[#1E1B18] dark:text-[#F5F0EA] truncate">
+                            {book.title}
+                          </h3>
+                          <p className="text-xs text-[#6F675E] dark:text-[#A89F95] truncate mt-0.5">
+                            {book.author}
+                          </p>
+                        </button>
+
+                        <div className="mt-3 flex items-center gap-3">
+                          <div className="flex-1 h-1.5 rounded-full bg-[#EFE7DC] dark:bg-[#2F2A24] overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-[#DC624C] dark:bg-[#F07F68]"
+                              style={{ width: `${Math.max(book.readingProgressPercent ? 4 : 0, book.readingProgressPercent || 0)}%` }}
+                            />
+                          </div>
+                          <span className="text-[11px] font-mono tabular-nums text-[#6F675E] dark:text-[#A89F95]">
+                            {book.readingProgressPercent || 0}%
+                          </span>
+                        </div>
+
+                        <div className="mt-3 flex items-center gap-3">
+                          <button
+                            onClick={() => onReadBook(book)}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#DC624C] hover:bg-[#C8503B] text-white text-xs font-semibold transition-colors cursor-pointer"
+                          >
+                            <BookOpen className="w-3.5 h-3.5" />
+                            {(book.readingProgressPercent || 0) > 0 ? 'Continue' : 'Read'}
+                          </button>
+                          {book.audioStatus === 'ready' && (
+                            <button
+                              onClick={() => onListenBook(book)}
+                              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1E1B18] dark:text-[#F5F0EA] hover:text-[#DC624C] cursor-pointer"
+                            >
+                              <Headphones className="w-3.5 h-3.5" />
+                              Listen
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            </ScrollReveal>
+          )}
+
+          {/* Section 2: Continue Listening */}
+          <ScrollReveal>
           <section className="space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="font-display text-2xl font-semibold text-[#1E1B18] dark:text-[#F5F0EA]">
@@ -247,8 +392,10 @@ export const HomePage: React.FC<HomePageProps> = ({
               </div>
             )}
           </section>
+          </ScrollReveal>
 
           {/* Section 2: My Books */}
+          <ScrollReveal delayMs={80}>
           <section className="space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="font-display text-2xl font-semibold text-[#1E1B18] dark:text-[#F5F0EA]">
@@ -308,9 +455,11 @@ export const HomePage: React.FC<HomePageProps> = ({
               ))}
             </div>
           </section>
+          </ScrollReveal>
 
           {/* Recently Completed (shown only when finished books exist) */}
           {recentlyCompleted.length > 0 && (
+            <ScrollReveal delayMs={120}>
             <section className="space-y-4">
               <h2 className="font-display text-2xl font-semibold text-[#1E1B18] dark:text-[#F5F0EA]">
                 Recently Completed
@@ -332,6 +481,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                 ))}
               </div>
             </section>
+            </ScrollReveal>
           )}
         </>
       )}
