@@ -45,6 +45,7 @@ interface PublicationPageProps {
   onOpenPost: (postId: string) => void;
   onOpenCreator: (username: string) => void;
   onWriteArticle: (publicationId: string) => void;
+  onRequireAuth?: () => void;
 }
 
 export const PublicationPage: React.FC<PublicationPageProps> = ({
@@ -53,6 +54,7 @@ export const PublicationPage: React.FC<PublicationPageProps> = ({
   onOpenPost,
   onOpenCreator,
   onWriteArticle,
+  onRequireAuth,
 }) => {
   const { user, profile } = useAuth();
   const [myProfile, setMyProfile] = useState<PublicProfile | null>(null);
@@ -95,7 +97,7 @@ export const PublicationPage: React.FC<PublicationPageProps> = ({
           uid: user.uid,
           displayName: profile?.displayName || user.displayName || 'Reader',
           photoUrl: user.photoURL || undefined,
-        });
+        }).catch(() => null);
         setMyProfile(viewer);
       }
 
@@ -198,6 +200,10 @@ export const PublicationPage: React.FC<PublicationPageProps> = ({
   };
 
   const handleToggleSub = async () => {
+    if (!user) {
+      onRequireAuth?.();
+      return;
+    }
     if (!myProfile || !pub) return;
     setBusySub(true);
     try {
@@ -219,6 +225,10 @@ export const PublicationPage: React.FC<PublicationPageProps> = ({
   };
 
   const handleToggleLike = async (post: CommunityPost) => {
+    if (!user) {
+      onRequireAuth?.();
+      return;
+    }
     if (!myProfile) return;
     const next = await toggleLikePost(myProfile, post, likedIds.has(post.id));
     setLikedIds((prev) => {
@@ -235,6 +245,10 @@ export const PublicationPage: React.FC<PublicationPageProps> = ({
   };
 
   const handleToggleSave = async (post: CommunityPost) => {
+    if (!user) {
+      onRequireAuth?.();
+      return;
+    }
     if (!myProfile) return;
     const next = await toggleSavePost(myProfile.uid, post.id, savedIds.has(post.id));
     setSavedIds((prev) => {
@@ -246,6 +260,10 @@ export const PublicationPage: React.FC<PublicationPageProps> = ({
   };
 
   const handleReshare = async (post: CommunityPost) => {
+    if (!user) {
+      onRequireAuth?.();
+      return;
+    }
     if (!myProfile) return;
     await createResharePost(myProfile, post);
     setPosts((prev) =>
@@ -312,6 +330,7 @@ export const PublicationPage: React.FC<PublicationPageProps> = ({
             <button
               type="button"
               onClick={() => {
+                if (!user) return onRequireAuth?.();
                 setReportTarget({ type: 'publication', id: pub.id, label: pub.title });
                 setReportOpen(true);
               }}
@@ -448,6 +467,7 @@ export const PublicationPage: React.FC<PublicationPageProps> = ({
                 setShareOpen(true);
               }}
               onReport={(p) => {
+                if (!user) return onRequireAuth?.();
                 setReportTarget({
                   type: 'post',
                   id: p.id,

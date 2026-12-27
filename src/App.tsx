@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Headphones, Moon, Sun } from 'lucide-react';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { SubscriptionProvider } from './contexts/SubscriptionContext';
 import { PlayerProvider, usePlayer } from './contexts/PlayerContext';
@@ -72,12 +73,16 @@ function readInitialDeepLink(): {
   return { view: 'home', postId: null, creatorUsername: null, publicationSlug: null };
 }
 
+const isPublicCommunityView = (v: AppView): boolean =>
+  v === 'community' || v === 'post-detail' || v === 'publication' || v === 'creator-profile';
+
 const AudioryWorkspace: React.FC = () => {
-  const { user, profile, authReady, isAdmin, signOutUser } = useAuth();
+  const { user, profile, authReady, isAdmin, signOutUser, theme, toggleTheme } = useAuth();
   const { loadAndPlay, activeBook, closePlayer, updateActiveBookMeta } = usePlayer();
 
   const initialLink = useRef(readInitialDeepLink()).current;
   const [view, setView] = useState<AppView>(initialLink.view);
+  const [openAuthOnLanding, setOpenAuthOnLanding] = useState(false);
   const [pageLoading, setPageLoading] = useState(false);
   const navTimerRef = useRef<number | null>(null);
   const [books, setBooks] = useState<BookRecord[]>([]);
@@ -170,12 +175,28 @@ const AudioryWorkspace: React.FC = () => {
 
   const handleOpenArticleEditor = useCallback(
     (opts?: { post?: CommunityPost | null; publicationId?: string }) => {
+      if (!user) {
+        setOpenAuthOnLanding(true);
+        navigateToView('home');
+        return;
+      }
       setEditingArticlePost(opts?.post || null);
       setArticleTargetPubId(opts?.publicationId);
       navigateToView('article-editor');
     },
-    [navigateToView],
+    [user, navigateToView],
   );
+
+  const handleRequireAuth = useCallback(() => {
+    setOpenAuthOnLanding(true);
+    setView('home');
+    syncUrl('home');
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, [syncUrl]);
+
+  const handleAuthModalHandled = useCallback(() => {
+    setOpenAuthOnLanding(false);
+  }, []);
 
   useEffect(() => {
     const onPopState = () => {
@@ -248,7 +269,7 @@ const AudioryWorkspace: React.FC = () => {
       setSelectedBookId(null);
       setChapters([]);
       setUnreadNotifications(0);
-      setView('home');
+      setView((prev) => (isPublicCommunityView(prev) ? prev : 'home'));
     }
   }, [authReady, user, refreshBooks]);
 
@@ -385,8 +406,104 @@ const AudioryWorkspace: React.FC = () => {
     <>
       <Preloader ready={authReady} />
       <OfflineIndicator />
-      {!authReady ? null : !user ? (
-        <LandingPage />
+      {!authReady ? null : !user && isPublicCommunityView(view) ? (
+        <div className="min-h-screen bg-[#FAF6F1] dark:bg-[#141210] text-[#1E1B18] dark:text-[#F5F0EA] flex flex-col">
+          <header className="sticky top-0 z-30 bg-[#FAF6F1]/90 dark:bg-[#141210]/90 backdrop-blur-md border-b border-[#E7DFD5]/80 dark:border-[#2B2621]">
+            <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-6 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => navigateToView('home')}
+                  className="flex items-center gap-2.5 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <span className="w-8 h-8 rounded-xl bg-[#DC624C] text-white flex items-center justify-center shadow-sm">
+                    <Headphones className="w-4 h-4" />
+                  </span>
+                  <span className="font-display text-xl font-semibold tracking-tight">Audiory</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateToView('community')}
+                  className="text-sm font-semibold text-[#DC624C] dark:text-[#F07F68] whitespace-nowrap cursor-pointer"
+                >
+                  Community
+                </button>
+              </div>
+              <div className="flex items-center gap-2.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={toggleTheme}
+                  aria-label="Toggle theme"
+                  className="w-10 h-10 rounded-full flex items-center justify-center text-[#6F675E] dark:text-[#A89F95] hover:bg-[#EFE8DE] dark:hover:bg-[#24201C] transition-colors cursor-pointer"
+                >
+                  {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRequireAuth}
+                  className="px-4 sm:px-5 py-2 rounded-full bg-[#DC624C] hover:bg-[#C8503B] text-white text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer shadow-sm"
+                >
+                  Sign in
+                </button>
+              </div>
+            </div>
+          </header>
+          <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-10 py-6 lg:py-9">
+            {pageLoading ? (
+              <PageSkeleton view={view} />
+            ) : (
+              <div className="audiory-rise">
+                {view === 'community' && (
+                  <CommunityPage
+                    onOpenPost={handleOpenPost}
+                    onOpenCreator={handleOpenCreator}
+                    onOpenPublication={handleOpenPublication}
+                    onOpenArticleEditor={(pubId) => handleOpenArticleEditor({ publicationId: pubId })}
+                    onRequireAuth={handleRequireAuth}
+                  />
+                )}
+                {view === 'post-detail' && selectedPostId && (
+                  <PostDetailPage
+                    postId={selectedPostId}
+                    onBack={() => navigateToView('community')}
+                    onOpenCreator={handleOpenCreator}
+                    onOpenPublication={handleOpenPublication}
+                    onEditArticle={(post) => handleOpenArticleEditor({ post })}
+                    onOpenPost={handleOpenPost}
+                    onRequireAuth={handleRequireAuth}
+                  />
+                )}
+                {view === 'creator-profile' && (
+                  <CreatorProfilePage
+                    username={selectedCreatorUsername || undefined}
+                    onBack={() => navigateToView('community')}
+                    onOpenPost={handleOpenPost}
+                    onOpenCreator={handleOpenCreator}
+                    onOpenPublication={handleOpenPublication}
+                    onEditArticle={(post) => handleOpenArticleEditor({ post })}
+                    onRequireAuth={handleRequireAuth}
+                  />
+                )}
+                {view === 'publication' && selectedPublicationSlug && (
+                  <PublicationPage
+                    slug={selectedPublicationSlug}
+                    onBack={() => navigateToView('community')}
+                    onOpenPost={handleOpenPost}
+                    onOpenCreator={handleOpenCreator}
+                    onWriteArticle={(pubId) => handleOpenArticleEditor({ publicationId: pubId })}
+                    onRequireAuth={handleRequireAuth}
+                  />
+                )}
+              </div>
+            )}
+          </main>
+        </div>
+      ) : !user ? (
+        <LandingPage
+          onOpenCommunity={() => navigateToView('community')}
+          initialOpenAuth={openAuthOnLanding}
+          onAuthModalHandled={handleAuthModalHandled}
+        />
       ) : (
         <AppShell
           activeView={view}

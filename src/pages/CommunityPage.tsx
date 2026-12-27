@@ -52,6 +52,7 @@ interface CommunityPageProps {
   onOpenCreator: (username: string) => void;
   onOpenPublication: (slug: string) => void;
   onOpenArticleEditor: (publicationId?: string) => void;
+  onRequireAuth?: () => void;
 }
 
 const PAGE_SIZE = 12;
@@ -61,6 +62,7 @@ export const CommunityPage: React.FC<CommunityPageProps> = ({
   onOpenCreator,
   onOpenPublication,
   onOpenArticleEditor,
+  onRequireAuth,
 }) => {
   const { user, profile } = useAuth();
   const [tab, setTab] = useState<FeedTab>('for-you');
@@ -137,10 +139,10 @@ export const CommunityPage: React.FC<CommunityPageProps> = ({
         setMe(myProf);
 
         const [fIds, lIds, sIds, pIds] = await Promise.all([
-          listFollowingIds(user.uid),
-          listUserLikedPostIds(user.uid),
-          listUserSavedPostIds(user.uid),
-          listSubscribedPublicationIds(user.uid),
+          listFollowingIds(user.uid).catch(() => [] as string[]),
+          listUserLikedPostIds(user.uid).catch(() => new Set<string>()),
+          listUserSavedPostIds(user.uid).catch(() => new Set<string>()),
+          listSubscribedPublicationIds(user.uid).catch(() => new Set<string>()),
         ]);
         setFollowingIds(new Set(fIds));
         setLikedIds(lIds);
@@ -303,7 +305,17 @@ export const CommunityPage: React.FC<CommunityPageProps> = ({
     }
   };
 
+  const requireSignedIn = (): boolean => {
+    if (!user) {
+      if (onRequireAuth) onRequireAuth();
+      else showToast('Sign in to participate in the community.');
+      return false;
+    }
+    return true;
+  };
+
   const handleToggleLike = async (post: CommunityPost) => {
+    if (!requireSignedIn()) return;
     if (!me) return showToast('Please verify your email to like posts.');
     const wasLiked = likedIds.has(post.id);
     setLikedIds((prev) => {
@@ -326,7 +338,7 @@ export const CommunityPage: React.FC<CommunityPageProps> = ({
   };
 
   const handleToggleSave = async (post: CommunityPost) => {
-    if (!user) return;
+    if (!requireSignedIn() || !user) return;
     const wasSaved = savedIds.has(post.id);
     setSavedIds((prev) => {
       const next = new Set(prev);
@@ -342,6 +354,7 @@ export const CommunityPage: React.FC<CommunityPageProps> = ({
   };
 
   const handleConfirmReshare = async () => {
+    if (!requireSignedIn()) return;
     if (!me || !reshareTarget) return;
     try {
       await createResharePost(me, reshareTarget, reshareNote);
@@ -365,6 +378,7 @@ export const CommunityPage: React.FC<CommunityPageProps> = ({
   };
 
   const handleFollowToggle = async (target: PublicProfile) => {
+    if (!requireSignedIn()) return;
     if (!me) return showToast('Verify your email to follow creators.');
     const wasFollowing = followingIds.has(target.uid);
     setFollowingIds((prev) => {
@@ -380,6 +394,7 @@ export const CommunityPage: React.FC<CommunityPageProps> = ({
   };
 
   const handlePubFollowToggle = async (pub: Publication) => {
+    if (!requireSignedIn()) return;
     if (!me) return showToast('Verify your email to subscribe.');
     const wasSub = subscribedPubIds.has(pub.id);
     setSubscribedPubIds((prev) => {
@@ -420,7 +435,10 @@ export const CommunityPage: React.FC<CommunityPageProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setSnippetSeed({ excerpt: '' })}
+            onClick={() => {
+              if (!requireSignedIn()) return;
+              setSnippetSeed({ excerpt: '' });
+            }}
             className="px-4 py-2.5 rounded-2xl bg-white dark:bg-[#1E1B18] border border-[#E7DFD5] dark:border-[#312B25] text-xs font-semibold inline-flex items-center gap-1.5 hover:border-[#DC624C] cursor-pointer transition-colors"
           >
             <Quote className="w-3.5 h-3.5 text-[#DC624C]" />
@@ -428,7 +446,10 @@ export const CommunityPage: React.FC<CommunityPageProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => onOpenArticleEditor()}
+            onClick={() => {
+              if (!requireSignedIn()) return;
+              onOpenArticleEditor();
+            }}
             className="px-4 py-2.5 rounded-2xl bg-white dark:bg-[#1E1B18] border border-[#E7DFD5] dark:border-[#312B25] text-xs font-semibold inline-flex items-center gap-1.5 hover:border-[#DC624C] cursor-pointer transition-colors"
           >
             <FileText className="w-3.5 h-3.5 text-[#DC624C]" />
@@ -436,7 +457,10 @@ export const CommunityPage: React.FC<CommunityPageProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setComposerOpen(true)}
+            onClick={() => {
+              if (!requireSignedIn()) return;
+              setComposerOpen(true);
+            }}
             className="px-4 py-2.5 rounded-2xl bg-[#DC624C] hover:bg-[#C8503B] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm cursor-pointer transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -541,7 +565,10 @@ export const CommunityPage: React.FC<CommunityPageProps> = ({
                 <h2 className="font-display text-xl font-semibold">Reader Publications</h2>
                 <button
                   type="button"
-                  onClick={() => setPubModalOpen(true)}
+                  onClick={() => {
+                    if (!requireSignedIn()) return;
+                    setPubModalOpen(true);
+                  }}
                   className="px-3.5 py-2 rounded-xl bg-[#DC624C] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" /> Start publication
@@ -562,7 +589,10 @@ export const CommunityPage: React.FC<CommunityPageProps> = ({
                   </p>
                   <button
                     type="button"
-                    onClick={() => setPubModalOpen(true)}
+                    onClick={() => {
+                      if (!requireSignedIn()) return;
+                      setPubModalOpen(true);
+                    }}
                     className="px-5 py-2.5 rounded-xl bg-[#DC624C] text-white text-xs font-semibold cursor-pointer"
                   >
                     Create a publication
@@ -641,24 +671,44 @@ export const CommunityPage: React.FC<CommunityPageProps> = ({
               </h3>
               <p className="text-xs text-[#6F675E] dark:text-[#A89F95] max-w-sm mx-auto leading-relaxed">
                 {tab === 'following'
-                  ? 'Follow readers and writers from Discover to see their latest book snippets and essays here.'
+                  ? !user
+                    ? 'Sign in for free to follow readers and writers and build a personalized feed.'
+                    : 'Follow readers and writers from Discover to see their latest book snippets and essays here.'
                   : 'Turn a favorite passage into a quote card in Snippet Studio, or write your first essay.'}
               </p>
               <div className="flex flex-wrap justify-center gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setSnippetSeed({ excerpt: '' })}
-                  className="px-4 py-2.5 rounded-xl bg-[#DC624C] text-white text-xs font-semibold cursor-pointer"
-                >
-                  Open Snippet Studio
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setComposerOpen(true)}
-                  className="px-4 py-2.5 rounded-xl bg-[#FAF6F1] dark:bg-[#26211C] text-xs font-semibold cursor-pointer"
-                >
-                  Write a reflection
-                </button>
+                {tab === 'following' && !user ? (
+                  <button
+                    type="button"
+                    onClick={() => requireSignedIn()}
+                    className="px-5 py-2.5 rounded-xl bg-[#DC624C] text-white text-xs font-semibold cursor-pointer"
+                  >
+                    Sign in to follow readers
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!requireSignedIn()) return;
+                        setSnippetSeed({ excerpt: '' });
+                      }}
+                      className="px-4 py-2.5 rounded-xl bg-[#DC624C] text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Open Snippet Studio
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!requireSignedIn()) return;
+                        setComposerOpen(true);
+                      }}
+                      className="px-4 py-2.5 rounded-xl bg-[#FAF6F1] dark:bg-[#26211C] text-xs font-semibold cursor-pointer"
+                    >
+                      Write a reflection
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           ) : (
@@ -675,9 +725,15 @@ export const CommunityPage: React.FC<CommunityPageProps> = ({
                   onOpenPublication={onOpenPublication}
                   onToggleLike={handleToggleLike}
                   onToggleSave={handleToggleSave}
-                  onReshare={(p) => setReshareTarget(p)}
+                  onReshare={(p) => {
+                    if (!requireSignedIn()) return;
+                    setReshareTarget(p);
+                  }}
                   onShare={(p) => setSharePost(p)}
-                  onReport={(p) => setReportTarget(p)}
+                  onReport={(p) => {
+                    if (!requireSignedIn()) return;
+                    setReportTarget(p);
+                  }}
                   onDelete={handleDeletePost}
                 />
               ))}
@@ -698,7 +754,21 @@ export const CommunityPage: React.FC<CommunityPageProps> = ({
 
         {/* Right Discovery Rail */}
         <aside className="space-y-5 lg:sticky lg:top-6">
-          {me && (
+          {!user ? (
+            <div className="bg-white dark:bg-[#1E1B18] rounded-3xl p-5 border border-[#EDE5DA] dark:border-[#2C2621] space-y-3">
+              <h3 className="font-display text-lg font-semibold">Open to everyone</h3>
+              <p className="text-xs text-[#6F675E] dark:text-[#A89F95] leading-relaxed">
+                Audiory Community is free to read without a subscription. Sign in whenever you want to publish essays, create quote snippets, comment, or follow readers.
+              </p>
+              <button
+                type="button"
+                onClick={() => requireSignedIn()}
+                className="w-full py-2.5 rounded-xl bg-[#DC624C] hover:bg-[#C8503B] text-white text-xs font-semibold cursor-pointer transition-colors"
+              >
+                Sign in to join
+              </button>
+            </div>
+          ) : me ? (
             <div className="bg-white dark:bg-[#1E1B18] rounded-3xl p-5 border border-[#EDE5DA] dark:border-[#2C2621] space-y-3">
               <div className="flex items-center gap-3">
                 <div className="w-11 h-11 rounded-full bg-[#EFE7DC] dark:bg-[#2C2621] flex items-center justify-center font-display font-semibold text-[#DC624C] overflow-hidden shrink-0">
@@ -735,7 +805,7 @@ export const CommunityPage: React.FC<CommunityPageProps> = ({
                 View public profile
               </button>
             </div>
-          )}
+          ) : null}
 
           {/* Readers to Follow */}
           <div className="bg-white dark:bg-[#1E1B18] rounded-3xl p-5 border border-[#EDE5DA] dark:border-[#2C2621] space-y-3.5">
@@ -795,7 +865,10 @@ export const CommunityPage: React.FC<CommunityPageProps> = ({
             </p>
             <button
               type="button"
-              onClick={() => setPubModalOpen(true)}
+              onClick={() => {
+                if (!requireSignedIn()) return;
+                setPubModalOpen(true);
+              }}
               className="w-full py-2 rounded-xl bg-[#FAF6F1] dark:bg-[#26211C] text-xs font-semibold hover:bg-[#EFE7DC] dark:hover:bg-[#312A24] cursor-pointer"
             >
               Create publication

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Headphones, Moon, Sun, ArrowRight, ShieldCheck, BookOpen, Volume2, Mail, X, Loader2 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { HERO_IMAGE_URL } from '../services/firebase';
@@ -8,7 +8,17 @@ import { ScrollReveal } from '../components/ScrollReveal';
 
 type AuthModalMode = 'signin' | 'register' | 'reset';
 
-export const LandingPage: React.FC = () => {
+interface LandingPageProps {
+  onOpenCommunity?: () => void;
+  initialOpenAuth?: boolean;
+  onAuthModalHandled?: () => void;
+}
+
+export const LandingPage: React.FC<LandingPageProps> = ({
+  onOpenCommunity,
+  initialOpenAuth = false,
+  onAuthModalHandled,
+}) => {
   const {
     signInWithGoogle,
     signInWithEmail,
@@ -21,8 +31,17 @@ export const LandingPage: React.FC = () => {
     toggleTheme,
   } = useAuth();
 
-  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(initialOpenAuth);
   const [authMode, setAuthMode] = useState<AuthModalMode>('signin');
+
+  useEffect(() => {
+    if (initialOpenAuth) {
+      clearAuthMessages();
+      setAuthMode('signin');
+      setAuthModalOpen(true);
+      onAuthModalHandled?.();
+    }
+  }, [initialOpenAuth, clearAuthMessages, onAuthModalHandled]);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -71,6 +90,15 @@ export const LandingPage: React.FC = () => {
             <a href="#modes" className="hover:text-[#1E1B18] dark:hover:text-[#F5F0EA] transition-colors whitespace-nowrap shrink-0">
               Narration
             </a>
+            {onOpenCommunity && (
+              <button
+                type="button"
+                onClick={onOpenCommunity}
+                className="hover:text-[#DC624C] dark:hover:text-[#F07F68] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Community
+              </button>
+            )}
             <a href="#privacy" className="hover:text-[#1E1B18] dark:hover:text-[#F5F0EA] transition-colors whitespace-nowrap shrink-0">
               Privacy
             </a>
@@ -131,12 +159,24 @@ export const LandingPage: React.FC = () => {
                 </button>
               </div>
 
-              <div className="mt-8 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#6F675E] dark:text-[#A89F95]">
+              <div className="mt-8 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-[#6F675E] dark:text-[#A89F95]">
                 <span>7-day free trial</span>
                 <span aria-hidden="true">·</span>
                 <span>PDF · DOCX · EPUB</span>
                 <span aria-hidden="true">·</span>
                 <span>Private owner-only library</span>
+                {onOpenCommunity && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <button
+                      type="button"
+                      onClick={onOpenCommunity}
+                      className="font-semibold text-[#DC624C] dark:text-[#F07F68] hover:underline cursor-pointer"
+                    >
+                      Explore free Community →
+                    </button>
+                  </>
+                )}
               </div>
             </ScrollReveal>
 

@@ -55,6 +55,7 @@ interface CreatorProfilePageProps {
   onOpenCreator: (username: string) => void;
   onOpenPublication: (slug: string) => void;
   onEditArticle: (post: CommunityPost) => void;
+  onRequireAuth?: () => void;
 }
 
 export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
@@ -64,6 +65,7 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
   onOpenCreator,
   onOpenPublication,
   onEditArticle,
+  onRequireAuth,
 }) => {
   const { user, profile } = useAuth();
   const [myProfile, setMyProfile] = useState<PublicProfile | null>(null);
@@ -120,7 +122,7 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
           uid: user.uid,
           displayName: profile?.displayName || user.displayName || 'Reader',
           photoUrl: user.photoURL || undefined,
-        });
+        }).catch(() => null);
         setMyProfile(viewer);
       }
 
@@ -229,6 +231,10 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
   };
 
   const handleToggleFollow = async () => {
+    if (!user) {
+      onRequireAuth?.();
+      return;
+    }
     if (!myProfile || !creator || isOwner) return;
     setBusyFollow(true);
     try {
@@ -269,6 +275,10 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
   };
 
   const handleToggleLike = async (post: CommunityPost) => {
+    if (!user) {
+      onRequireAuth?.();
+      return;
+    }
     if (!myProfile) return;
     const currently = likedIds.has(post.id);
     const next = await toggleLikePost(myProfile, post, currently);
@@ -285,6 +295,10 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
   };
 
   const handleToggleSave = async (post: CommunityPost) => {
+    if (!user) {
+      onRequireAuth?.();
+      return;
+    }
     if (!myProfile) return;
     const currently = savedIds.has(post.id);
     const next = await toggleSavePost(myProfile.uid, post.id, currently);
@@ -300,6 +314,10 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
   };
 
   const handleReshare = async (post: CommunityPost) => {
+    if (!user) {
+      onRequireAuth?.();
+      return;
+    }
     if (!myProfile) return;
     await createResharePost(myProfile, post);
     setPosts((prev) =>
@@ -380,6 +398,7 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
             <button
               type="button"
               onClick={() => {
+                if (!user) return onRequireAuth?.();
                 setReportTarget({
                   type: 'profile',
                   id: creator.uid,
@@ -667,6 +686,7 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                 setShareOpen(true);
               }}
               onReport={(p) => {
+                if (!user) return onRequireAuth?.();
                 setReportTarget({
                   type: 'post',
                   id: p.id,

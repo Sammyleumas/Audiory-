@@ -47,6 +47,7 @@ interface PostDetailPageProps {
   onOpenPublication: (slug: string) => void;
   onEditArticle: (post: CommunityPost) => void;
   onOpenPost: (postId: string) => void;
+  onRequireAuth?: () => void;
 }
 
 export const PostDetailPage: React.FC<PostDetailPageProps> = ({
@@ -56,6 +57,7 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({
   onOpenPublication,
   onEditArticle,
   onOpenPost,
+  onRequireAuth,
 }) => {
   const { user, profile, isAdmin } = useAuth();
   const [me, setMe] = useState<PublicProfile | null>(null);
@@ -120,7 +122,17 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({
     load();
   }, [load]);
 
+  const requireAuth = () => {
+    if (!user) {
+      if (onRequireAuth) onRequireAuth();
+      else showToast('Sign in to participate.');
+      return false;
+    }
+    return true;
+  };
+
   const handleToggleLike = async () => {
+    if (!requireAuth()) return;
     if (!post || !me) return showToast('Verify your email to like posts.');
     const prev = liked;
     setLiked(!prev);
@@ -133,6 +145,7 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({
   };
 
   const handleToggleSave = async () => {
+    if (!requireAuth()) return;
     if (!post || !user) return;
     const prev = saved;
     setSaved(!prev);
@@ -145,6 +158,7 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({
   };
 
   const handleReshare = async () => {
+    if (!requireAuth()) return;
     if (!post || !me) return showToast('Verify your email to reshare.');
     try {
       await createResharePost(me, post);
@@ -157,6 +171,7 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({
 
   const handleSubmitComment = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!requireAuth()) return;
     if (!post || !me || !commentText.trim()) return;
     setSubmittingComment(true);
     try {
@@ -317,13 +332,14 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({
           {!isOwner && (
             <button
               type="button"
-              onClick={() =>
+              onClick={() => {
+                if (!requireAuth()) return;
                 setReportTarget({
                   type: 'post',
                   id: post.id,
                   label: post.title || post.excerpt.slice(0, 80),
-                })
-              }
+                });
+              }}
               className="p-2 rounded-full text-[#8E857B] hover:text-[#DC624C] hover:bg-[#FAF6F1] dark:hover:bg-[#26211C] cursor-pointer"
               aria-label="Report post"
             >
@@ -542,13 +558,14 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({
                           ) : (
                             <button
                               type="button"
-                              onClick={() =>
+                              onClick={() => {
+                                if (!requireAuth()) return;
                                 setReportTarget({
                                   type: 'comment',
                                   id: cmt.id,
                                   label: cmt.body.slice(0, 80),
-                                })
-                              }
+                                });
+                              }}
                               className="hover:text-[#DC624C] cursor-pointer"
                             >
                               Report
