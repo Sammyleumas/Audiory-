@@ -27,6 +27,13 @@ function friendlyAuthMessage(err: unknown): string {
   if (code === 'auth/operation-not-allowed') {
     return 'Email and password sign-in must be enabled in your Firebase Authentication console.';
   }
+  if (code === 'auth/unauthorized-domain') {
+    const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+    return `Sign-in is blocked because "${host}" is not listed under Authorized domains in Firebase Console (Authentication → Settings → Authorized domains). Add "${host}" there and try again.`;
+  }
+  if (code === 'auth/popup-blocked') {
+    return 'Sign-in popup was blocked by your browser. Please allow popups for this site and try again.';
+  }
   if (code === 'auth/popup-closed-by-user') return '';
   return err instanceof Error ? err.message : 'Authentication failed. Please try again.';
 }
