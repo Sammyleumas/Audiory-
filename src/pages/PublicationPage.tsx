@@ -99,6 +99,8 @@ export const PublicationPage: React.FC<PublicationPageProps> = ({
           photoUrl: user.photoURL || undefined,
         }).catch(() => null);
         setMyProfile(viewer);
+      } else {
+        setMyProfile(null);
       }
 
       const found = await getPublicationBySlug(slug);

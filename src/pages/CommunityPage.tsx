@@ -148,6 +148,12 @@ export const CommunityPage: React.FC<CommunityPageProps> = ({
         setLikedIds(lIds);
         setSavedIds(sIds);
         setSubscribedPubIds(pIds);
+      } else {
+        setMe(null);
+        setFollowingIds(new Set());
+        setLikedIds(new Set());
+        setSavedIds(new Set());
+        setSubscribedPubIds(new Set());
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load the community feed right now.');

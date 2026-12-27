@@ -124,6 +124,8 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
           photoUrl: user.photoURL || undefined,
         }).catch(() => null);
         setMyProfile(viewer);
+      } else {
+        setMyProfile(null);
       }
 
       let target: PublicProfile | null = null;

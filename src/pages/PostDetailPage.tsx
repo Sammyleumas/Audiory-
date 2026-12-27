@@ -110,6 +110,10 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({
         setMe(myProf);
         setLiked(lIds.has(found.id));
         setSaved(sIds.has(found.id));
+      } else {
+        setMe(null);
+        setLiked(false);
+        setSaved(false);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load this post.');

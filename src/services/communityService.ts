@@ -945,6 +945,7 @@ export async function listUserPublications(uid: string): Promise<Publication[]> 
     const q = query(
       collection(db, 'publications'),
       where('ownerId', '==', uid),
+      where('status', '==', 'active'),
       limit(30),
     );
     const snap = await getDocs(q);
